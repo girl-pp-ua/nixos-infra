@@ -108,11 +108,11 @@ in
     enable = lib.mkEnableOption "Sillicon modded minecraft server";
     version = lib.mkOption {
       type = lib.types.str;
-      default = "0.24.13-testing";
+      default = "0.24.16-testing";
     };
     packHash = lib.mkOption {
       type = lib.types.str;
-      default = "sha256-/Bd8zP119+1o069UGYJOev757cvcAsnELvcBVr3v8ZQ=";
+      default = "sha256-8WJiUrx7pTMyZ7/ZJD8aHAkIjJc/7BAdnwWOPijzDOM=";
     };
     java = lib.mkOption {
       type = lib.types.package;
