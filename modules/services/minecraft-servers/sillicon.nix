@@ -66,6 +66,13 @@ let
     '';
   };
 
+  pgNative =
+    pkgs.runCommand "sillicon-pg-native-${cfg.version}" { nativeBuildInputs = [ pkgs.unzip ]; }
+      ''
+        mkdir -p $out
+        unzip -j ${pack}/modpack.mrpack 'overrides/.pg-native/*' -d $out
+      '';
+
   configDir = pkgs.runCommand "sillicon-config-${cfg.version}" { } ''
     cp -r ${pack}/config $out
     chmod -R u+w $out
@@ -108,11 +115,11 @@ in
     enable = lib.mkEnableOption "Sillicon modded minecraft server";
     version = lib.mkOption {
       type = lib.types.str;
-      default = "0.24.20";
+      default = "0.24.20-1";
     };
     packHash = lib.mkOption {
       type = lib.types.str;
-      default = "sha256-h8WNTMHyZWTHHHepo21Ebiw8juTXfqetJ7pzDmjI/PM=";
+      default = "sha256-dvV355vER3pyWYRnnaOJ9pNMGIWO5S9nNsGdJ0Hdgso=";
     };
     java = lib.mkOption {
       type = lib.types.package;
@@ -193,6 +200,7 @@ in
           defaultconfigs = "${pack}/defaultconfigs";
           journeymap = "${pack}/journeymap";
           kubejs = "${pack}/kubejs";
+          ".pg-native" = pgNative;
         };
         extraStartPre = ''
           mkdir -p config
