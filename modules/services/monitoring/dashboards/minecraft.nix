@@ -6,6 +6,15 @@ let
     uid = "victoriametrics";
   };
   sel = ''instance="$instance"'';
+  # telemetry when present, else the JMX series (minecraft-jvm)
+  tick = "(${
+    lib.concatMapStringsSep " or "
+      (job: ''max without (job) (minecraft_tick_time_milliseconds{${sel},job="${job}"})'')
+      [
+        "minecraft-game"
+        "minecraft-jvm"
+      ]
+  })";
   logsDs = {
     type = "victoriametrics-logs-datasource";
     uid = "victorialogs";
@@ -89,12 +98,21 @@ let
     datasource = ds;
     fieldConfig.defaults.unit = unit;
   };
+  statAt =
+    x: y: w: title: unit: expr:
+    panel "stat" title {
+      inherit x y w;
+      h = 4;
+    } unit [ (target expr title) ]
+    // {
+      options.reduceOptions.calcs = [ "lastNotNull" ];
+    };
   stat =
     x: title: unit: expr:
     panel "stat" title {
       inherit x;
       y = 0;
-      w = 3;
+      w = 4;
       h = 4;
     } unit [ (target expr title) ]
     // {
@@ -233,12 +251,31 @@ pkgs.writeText "minecraft.json" (
           };
         }
       )
-      (stat 3 "Players" "none" (status "minecraft_status_players_online_count"))
-      (stat 6 "MSPT" "ms" "minecraft_tick_time_milliseconds{${sel}}")
-      (stat 9 "Longest tick" "ms" "minecraft_tick_time_max_milliseconds{${sel}}")
-      (stat 12 "TPS" "none" "clamp_max(1000 / minecraft_tick_time_milliseconds{${sel}}, 20)")
+      (stat 4 "Players" "none" (status "minecraft_status_players_online_count"))
+      (stat 8 "MSPT" "ms" tick)
       (
-        stat 15 "Since last tick" "s" "minecraft_last_tick_age_seconds{${sel}}"
+        stat 12 "TPS" "none" "clamp_max(1000 / ${tick}, 20)"
+        // {
+          # fixed scale: a steady 20 otherwise draws along the bottom of the sparkline
+          fieldConfig.defaults = {
+            unit = "none";
+            min = 0;
+            max = 20;
+            decimals = 1;
+          };
+        }
+      )
+      (stat 16 "Heap used" "bytes" ''jvm_memory_used_bytes{${sel},job="minecraft-jvm",area="heap"}'')
+      (stat 20 "Ping" "s" (status "minecraft_status_response_time_seconds"))
+
+      (logs 4 0 24 14 "Server log" "${logsSel} level:$level $search")
+      (logs 18 0 12 10 "Chat" chatFilter)
+      (logs 18 12 12 10 "Joins and leaves" ''${logsSel} _msg:~"(joined|left) the game$"'')
+
+      (row 28 "Tick")
+      (statAt 0 29 12 "Longest tick" "ms" "minecraft_tick_time_max_milliseconds{${sel}}")
+      (
+        statAt 12 29 12 "Since last tick" "s" "minecraft_last_tick_age_seconds{${sel}}"
         // {
           fieldConfig.defaults = {
             unit = "s";
@@ -263,17 +300,9 @@ pkgs.writeText "minecraft.json" (
           };
         }
       )
-      (stat 18 "Heap used" "bytes" ''jvm_memory_used_bytes{${sel},job="minecraft-jvm",area="heap"}'')
-      (stat 21 "Ping" "s" (status "minecraft_status_response_time_seconds"))
-
-      (logs 4 0 24 14 "Server log" "${logsSel} level:$level $search")
-      (logs 18 0 12 10 "Chat" chatFilter)
-      (logs 18 12 12 10 "Joins and leaves" ''${logsSel} _msg:~"(joined|left) the game$"'')
-
-      (row 28 "Tick")
       (
-        graph 0 29 "Tick time" "ms" [
-          (target "minecraft_tick_time_milliseconds{${sel}}" "average")
+        graph 0 33 "Tick time" "ms" [
+          (target tick "average")
           (target "minecraft_tick_time_max_milliseconds{${sel}}" "longest")
         ]
         // {
@@ -283,7 +312,7 @@ pkgs.writeText "minecraft.json" (
         }
       )
       (
-        graph 12 29 "Tick time by dimension" "ms" [
+        graph 12 33 "Tick time by dimension" "ms" [
           (target (dims "minecraft_dimension_tick_milliseconds{${sel}} > 0.05") "{{dimension}}")
         ]
         // {
@@ -294,75 +323,77 @@ pkgs.writeText "minecraft.json" (
           };
         }
       )
-      (graph 0 37 "Server thread queue" "none" [
+      (graph 0 41 "Server thread queue" "none" [
         (target "minecraft_server_tasks_pending{${sel}}" "server tasks")
         (target "sum(minecraft_chunk_tasks_pending{${sel}})" "chunk tasks")
       ])
-      (graph 12 37 "Scheduled ticks" "none" [
+      (graph 12 41 "Scheduled ticks" "none" [
         (target "sum(minecraft_scheduled_block_ticks{${sel}})" "block")
         (target "sum(minecraft_scheduled_fluid_ticks{${sel}})" "fluid")
       ])
 
-      (row 45 "World")
-      (graph 0 46 "Loaded chunks" "none" [
+      (row 49 "World")
+      (graph 0 50 "Loaded chunks" "none" [
         (target (dims "minecraft_chunks_loaded{${sel}}") "{{dimension}}")
         (target "sum(minecraft_chunks_entity_ticking{${sel}})" "entity-ticking, all")
         (target "sum(minecraft_chunks_forced{${sel}})" "forced, all")
       ])
-      (graph 12 46 "Chunks loaded and generated" "none" [
+      (graph 12 50 "Chunks loaded and generated" "none" [
         (target "sum(rate(minecraft_chunks_loaded_total{${sel}}[5m])) * 60" "loaded per minute")
         (target "sum(rate(minecraft_chunks_generated_total{${sel}}[5m])) * 60" "generated per minute")
       ])
-      (graph 0 54 "Entities by dimension" "none" [
+      (graph 0 58 "Entities by dimension" "none" [
         (target (dims "sum by (dimension) (minecraft_entities{${sel}})") "{{dimension}}")
       ])
-      (graph 12 54 "Ticking block entities by dimension" "none" [
+      (graph 12 58 "Ticking block entities by dimension" "none" [
         (target (dims "sum by (dimension) (minecraft_block_entities_ticking{${sel}})") "{{dimension}}")
       ])
-      (bars 0 62 "Most common entities (now)" "{{type}}" "topk(15, sum by (type) (minecraft_entities{${sel}}))")
-      (bars 12 62 "Most common ticking block entities (now)" "{{type}}"
+      (bars 0 66 "Most common entities (now)" "{{type}}"
+        "topk(15, sum by (type) (minecraft_entities{${sel}}))"
+      )
+      (bars 12 66 "Most common ticking block entities (now)" "{{type}}"
         "topk(15, sum by (type) (minecraft_block_entities_ticking{${sel}}))"
       )
 
-      (row 72 "Ships and trains")
-      (graph 0 73 "Sable ships" "none" [
+      (row 76 "Ships and trains")
+      (graph 0 77 "Sable ships" "none" [
         (target "sum(sable_sub_levels{${sel}})" "loaded")
         (target "sum(sable_sub_levels_moving{${sel}})" "moving")
       ])
-      (graph 12 73 "Create trains" "none" [
+      (graph 12 77 "Create trains" "none" [
         (target "create_trains{${sel}}" "trains")
         (target "create_trains_moving{${sel}}" "moving")
         (target "create_trains_derailed{${sel}}" "derailed")
       ])
 
-      (row 81 "Players and network")
-      (graph 0 82 "Players online" "none" [
+      (row 85 "Players and network")
+      (graph 0 86 "Players online" "none" [
         (target (status "minecraft_status_players_online_count") "online")
       ])
-      (graph 12 82 "Player ping" "ms" [
+      (graph 12 86 "Player ping" "ms" [
         (target "minecraft_player_ping_milliseconds{${sel}}" "{{player}}")
       ])
-      (graph 0 90 "Packets per tick" "none" [
+      (graph 0 94 "Packets per tick" "none" [
         (target "minecraft_packets_sent_per_tick{${sel}}" "sent")
         (target "minecraft_packets_received_per_tick{${sel}}" "received")
       ])
-      (graph 12 90 "Players by dimension" "none" [
+      (graph 12 94 "Players by dimension" "none" [
         (target (dims "minecraft_players{${sel}} > 0") "{{dimension}}")
       ])
 
-      (row 98 "JVM")
-      (graph 0 99 "Heap" "bytes" [
+      (row 102 "JVM")
+      (graph 0 103 "Heap" "bytes" [
         (target ''jvm_memory_used_bytes{${sel},job="minecraft-jvm",area="heap"}'' "used")
         (target ''jvm_memory_committed_bytes{${sel},job="minecraft-jvm",area="heap"}'' "committed")
         (target ''jvm_memory_max_bytes{${sel},job="minecraft-jvm",area="heap"}'' "max")
       ])
-      (graph 12 99 "GC time" "percentunit" [
+      (graph 12 103 "GC time" "percentunit" [
         (target ''rate(jvm_gc_collection_seconds_sum{${sel},job="minecraft-jvm"}[5m])'' "{{gc}}")
       ])
-      (graph 0 107 "CPU" "none" [
+      (graph 0 111 "CPU" "none" [
         (target ''rate(process_cpu_seconds_total{${sel},job="minecraft-jvm"}[5m])'' "cores")
       ])
-      (graph 12 107 "Threads" "none" [
+      (graph 12 111 "Threads" "none" [
         (target ''jvm_threads_current{${sel},job="minecraft-jvm"}'' "threads")
       ])
 
@@ -372,7 +403,7 @@ pkgs.writeText "minecraft.json" (
         datasource = logsDs;
         gridPos = {
           x = 0;
-          y = 115;
+          y = 119;
           w = 24;
           h = 6;
         };
