@@ -93,16 +93,13 @@ let
     url = "https://github.com/prometheus/jmx_exporter/releases/download/1.7.0/jmx_prometheus_javaagent-1.7.0.jar";
     hash = "sha256-CthDJhxWfRkkoBfVQuFMQPKv/1I9lAwl7gAHQv3ks6k=";
   };
+
+  # JVM memory + CPU
   jmxConfig = pkgs.writeText "sillicon-jmx.json" (
     builtins.toJSON {
-      includeObjectNames = [ "net.minecraft.server:type=Server" ];
-      rules = [
-        {
-          pattern = "net.minecraft.server<type=Server><>averageTickTime";
-          name = "minecraft_tick_time_milliseconds";
-          help = "average tick time over the last 100 ticks";
-          type = "GAUGE";
-        }
+      includeObjectNames = [
+        "java.lang:type=Memory"
+        "java.lang:type=OperatingSystem"
       ];
     }
   );
@@ -115,11 +112,11 @@ in
     enable = lib.mkEnableOption "Sillicon modded minecraft server";
     version = lib.mkOption {
       type = lib.types.str;
-      default = "0.24.20-1";
+      default = "0.25.0";
     };
     packHash = lib.mkOption {
       type = lib.types.str;
-      default = "sha256-dvV355vER3pyWYRnnaOJ9pNMGIWO5S9nNsGdJ0Hdgso=";
+      default = "sha256-U9JmF2/QIYbjtTwJu/FCD+A5mgCOpjpNY2xYBTRSchg=";
     };
     java = lib.mkOption {
       type = lib.types.package;
@@ -137,6 +134,10 @@ in
       statusPort = lib.mkOption {
         type = lib.types.port;
         default = 16161;
+      };
+      gamePort = lib.mkOption {
+        type = lib.types.port;
+        default = 16162;
       };
     };
     voicechatPort = lib.mkOption {
@@ -191,7 +192,10 @@ in
             "-XX:+UseCompactObjectHeaders"
             "-XX:+UseTransparentHugePages"
           ]
-          ++ lib.optional cfg.monitoring.enable "-javaagent:${jmxAgent}=${toString cfg.monitoring.jvmPort}:${jmxConfig}"
+          ++ lib.optionals cfg.monitoring.enable [
+            "-javaagent:${jmxAgent}=${toString cfg.monitoring.jvmPort}:${jmxConfig}"
+            "-Dsillicon.metrics.port=${toString cfg.monitoring.gamePort}"
+          ]
         );
         openFirewall = true;
 
@@ -230,7 +234,6 @@ in
           log-ips = true;
           max-chained-neighbor-updates = 1000000;
           enable-command-block = true;
-          enable-jmx-monitoring = cfg.monitoring.enable;
         };
       };
     };
@@ -277,6 +280,7 @@ in
     polaris.services.monitoring.exports = lib.mkIf cfg.monitoring.enable {
       minecraft-jvm.port = cfg.monitoring.jvmPort;
       minecraft-status.port = cfg.monitoring.statusPort;
+      minecraft-game.port = cfg.monitoring.gamePort;
     };
 
     # logs/latest.log to victorialogs
