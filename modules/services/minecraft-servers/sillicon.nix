@@ -18,7 +18,7 @@ let
     side = "server";
   };
 
-  # silliconmc-jarjar is an FML locator service;
+  # silliconmc-jarjar and Sinytra Connector are FML locator services;
   # those are only picked up from -DlegacyClassPath
   server =
     let
@@ -27,11 +27,13 @@ let
       };
     in
     pkgs.runCommand "sillicon-${base.name}" { meta.mainProgram = "minecraft-server"; } ''
-      jar=$(echo ${pack}/mods/silliconmc-jarjar-*.jar)
+      jarjar=$(echo ${pack}/mods/silliconmc-jarjar-*.jar)
+      connector=$(echo ${pack}/mods/connector-*-full.jar)
       args=$(find ${base}/libraries -name unix_args.txt)
       mkdir -p $out/bin
-      sed "s|-DlegacyClassPath=[^ ]*|&:$jar|" "$args" > $out/unix_args.txt
-      grep -qF "$jar" $out/unix_args.txt
+      sed "s|-DlegacyClassPath=[^ ]*|&:$jarjar:$connector|" "$args" > $out/unix_args.txt
+      grep -qF "$jarjar" $out/unix_args.txt
+      grep -qF "$connector" $out/unix_args.txt
       sed "s|@$args|@$out/unix_args.txt|" ${lib.getExe base} > $out/bin/minecraft-server
       grep -qF "@$out/unix_args.txt" $out/bin/minecraft-server
       chmod +x $out/bin/minecraft-server
@@ -40,7 +42,7 @@ let
   mods = pkgs.runCommand "sillicon-mods-${cfg.version}" { } ''
     cp -as ${pack}/mods $out
     chmod u+w $out
-    rm $out/silliconmc-jarjar-*.jar
+    rm $out/silliconmc-jarjar-*.jar $out/connector-*-full.jar
     ${lib.optionalString (!cfg.bluemap.enable) ''
       find $out -iname '*bluemap*' -delete
     ''}
