@@ -18,8 +18,20 @@ let
     side = "server";
   };
 
-  # silliconmc-jarjar and Sinytra Connector are FML locator services;
-  # those are only picked up from -DlegacyClassPath
+  # jars that are FML locator/transformer services and not mods themselves (silliconmc-jarjar, Sinytra Connector,
+  # Make it Compatible: Sable): FML only picks those up from -DlegacyClassPath, not from the symlinked mods dir
+  serviceJars = pkgs.runCommand "sillicon-service-jars-${cfg.version}" { nativeBuildInputs = [ pkgs.unzip ]; } ''
+    for jar in ${pack}/mods/*.jar; do
+      list=$(unzip -Z1 "$jar")
+      if ! grep -q '^META-INF/neoforge.mods.toml$' <<<"$list" \
+        && grep -qE '^META-INF/services/(net\.neoforged\.neoforgespi\.locating\.|cpw\.mods\.modlauncher\.api\.ITransformationService)' <<<"$list"; then
+        echo "$jar"
+      fi
+    done > $out
+    grep -q silliconmc-jarjar $out
+    grep -q connector $out
+  '';
+
   server =
     let
       base = mcPkgs.neoforgeServers.neoforge-1_21_1-21_1_265.override {
@@ -27,13 +39,11 @@ let
       };
     in
     pkgs.runCommand "sillicon-${base.name}" { meta.mainProgram = "minecraft-server"; } ''
-      jarjar=$(echo ${pack}/mods/silliconmc-jarjar-*.jar)
-      connector=$(echo ${pack}/mods/connector-*-full.jar)
+      services=$(paste -sd: ${serviceJars})
       args=$(find ${base}/libraries -name unix_args.txt)
       mkdir -p $out/bin
-      sed "s|-DlegacyClassPath=[^ ]*|&:$jarjar:$connector|" "$args" > $out/unix_args.txt
-      grep -qF "$jarjar" $out/unix_args.txt
-      grep -qF "$connector" $out/unix_args.txt
+      sed "s|-DlegacyClassPath=[^ ]*|&:$services|" "$args" > $out/unix_args.txt
+      grep -qF "$services" $out/unix_args.txt
       sed "s|@$args|@$out/unix_args.txt|" ${lib.getExe base} > $out/bin/minecraft-server
       grep -qF "@$out/unix_args.txt" $out/bin/minecraft-server
       chmod +x $out/bin/minecraft-server
@@ -42,7 +52,7 @@ let
   mods = pkgs.runCommand "sillicon-mods-${cfg.version}" { } ''
     cp -as ${pack}/mods $out
     chmod u+w $out
-    rm $out/silliconmc-jarjar-*.jar $out/connector-*-full.jar
+    while read -r jar; do rm "$out/$(basename "$jar")"; done < ${serviceJars}
     ${lib.optionalString (!cfg.bluemap.enable) ''
       find $out -iname '*bluemap*' -delete
     ''}
