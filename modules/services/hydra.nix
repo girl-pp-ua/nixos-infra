@@ -393,6 +393,25 @@ in
         settings = {
           inherit (cfg.builder) maxJobs speedFactor;
         };
+        # builder exits when it can't reach the runner or the versions differ, which
+        # fails the switch whenever this host activates before the hydra host
+        package =
+          let
+            builder = inputs.hydra.packages.${pkgs.stdenv.hostPlatform.system}.hydra-builder;
+          in
+          pkgs.writeShellApplication {
+            name = "hydra-builder";
+            runtimeInputs = [ pkgs.coreutils ];
+            text = ''
+              while true; do
+                rc=0
+                ${lib.getExe' builder "hydra-builder"} "$@" || rc=$?
+                [ "$rc" -eq 0 ] && exit 0
+                echo "hydra-builder exited with $rc, retrying in 10s" >&2
+                sleep 10
+              done
+            '';
+          };
       };
       security.nix-secrets.secrets = builderToken hostName;
 
@@ -400,8 +419,13 @@ in
         after = [
           "network-online.target"
           "nss-lookup.target"
-        ];
+        ]
+        ++ lib.optional (hydraHost == hostName) "hydra-queue-runner-dev.service";
         wants = [ "network-online.target" ];
+        serviceConfig = {
+          Type = lib.mkForce "simple";
+          NotifyAccess = "all";
+        };
       };
     })
   ];
