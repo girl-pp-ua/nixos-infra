@@ -88,7 +88,10 @@ in
     };
 
     systemd.services.oauth2-proxy = {
-      after = lib.optionals config.polaris.services.kanidm.enable [
+      after = [
+        "nss-lookup.target"
+      ]
+      ++ lib.optionals config.polaris.services.kanidm.enable [
         "kanidm.service"
       ];
       environment = {
