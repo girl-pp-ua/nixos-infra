@@ -395,6 +395,14 @@ in
         };
       };
       security.nix-secrets.secrets = builderToken hostName;
+
+      systemd.services.hydra-queue-builder-dev = {
+        after = [
+          "network-online.target"
+          "nss-lookup.target"
+        ];
+        wants = [ "network-online.target" ];
+      };
     })
   ];
 }
