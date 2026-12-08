@@ -49,7 +49,14 @@ in
   };
 
   config = lib.mkIf cfg.enable {
-    polaris.services.oauth2_proxy.enable = true;
+    polaris.services.pomerium = {
+      enable = true;
+      routes.karakeep-admin = {
+        inherit (cfg) domain;
+        to = "http://127.0.0.1:${toString cfg.port}";
+        group = "karakeep_admin";
+      };
+    };
 
     services.karakeep = {
       enable = true;
@@ -97,11 +104,11 @@ in
               let
                 body = "<body className={inter.className}>";
                 # if navigating to any admin page and not re-authenticated...
-                # ...force a full page load so the oauth2-proxy redirect properly takes over
+                # ...force a full page load so the pomerium redirect properly takes over
                 script = ''
                   document.addEventListener('click', (e) => {
                     const a = e.target.closest?.('a[href="/admin"], a[href^="/admin/"]');
-                    if (a && !document.cookie.includes('_oauth2_proxy_pass=')) {
+                    if (a && !document.cookie.includes('_pomerium_pass=')) {
                       e.preventDefault();
                       e.stopPropagation();
                       location.assign(a.href);
@@ -218,11 +225,11 @@ in
         import norobot
         header /_next/static/* >Cache-Control "public, max-age=31536000, immutable"
 
-        import oauth2_proxy_handle
+        import pomerium_handle
 
         @admin expression `path('/admin', '/admin/*', '/api/v1/admin/*') || path_regexp('^/api/trpc/(.*,)?(admin[.][^,]+|users[.](list|delete)|invites[.](create|list|revoke|resend))(,|$)')`
         handle @admin {
-          import oauth2_proxy_secure_external "karakeep_admin"
+          import pomerium_secure_external
           reverse_proxy 127.0.0.1:${toString cfg.port}
         }
 

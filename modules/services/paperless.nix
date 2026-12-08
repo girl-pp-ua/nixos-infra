@@ -8,6 +8,14 @@
 let
   cfg = config.polaris.services.paperless;
   cfg-svc = config.polaris.services;
+  route =
+    r:
+    {
+      inherit (cfg) domain;
+      to = "http://127.0.0.1:${toString cfg.port}";
+    }
+    // r;
+  edgeAddrs = with config.polaris.hosts.${cfg.edgeHost}.internal; "${ipv4} ${ipv6}";
   idp = libx.idp {
     inherit (cfg-svc.kanidm) domain;
     inherit (cfg) client_id;
@@ -32,10 +40,34 @@ in
       type = lib.types.int;
       default = 16008;
     };
+    edgeHost = lib.mkOption {
+      type = lib.types.str;
+      default = "astra";
+      description = "Host terminating tls";
+    };
   };
 
   config = lib.mkIf cfg.enable {
-    polaris.services.oauth2_proxy.enable = true;
+    polaris.services.pomerium = {
+      enable = true;
+      routes = {
+        paperless = route { group = "paperless_access"; };
+        paperless-api = route {
+          prefix = "/api/";
+          group = "paperless_access";
+          devices = lib.attrNames config.polaris.services.caddy.deviceCert.fingerprints;
+        };
+        paperless-share = route {
+          # slugs are get_random_string(50)
+          regex = "^/share/[A-Za-z0-9]{50}/?$";
+          public = true;
+        };
+        paperless-admin = route {
+          prefix = "/admin/";
+          group = "paperless_django_admin";
+        };
+      };
+    };
 
     polaris.backup2 = {
       paths = [
@@ -185,24 +217,29 @@ in
         };
       };
 
-    services.caddy.virtualHosts."http://${cfg.intraDomain}" = {
+    services.caddy.virtualHosts."http://${cfg.domain}" = {
       listenAddresses = config.polaris.services.caddy.internalListenAddresses;
-      serverAliases = [
-        "http://${cfg.domain}"
-      ];
       extraConfig = ''
         import encode
         import norobot
 
-        import oauth2_proxy_handle
+        @device_untrusted not remote_ip ${edgeAddrs}
+        request_header @device_untrusted -${config.polaris.services.caddy.deviceCert.header}
 
-        handle /admin/* {
-          import oauth2_proxy_secure_external "paperless_django_admin"
-          reverse_proxy http://127.0.0.1:${toString cfg.port}
+        @share_write {
+          path /share/*
+          not method GET HEAD
         }
+        respond @share_write 405
 
-        reverse_proxy http://127.0.0.1:${toString cfg.port}
+        import pomerium_handle
+        import pomerium_secure
       '';
+    };
+
+    services.caddy.virtualHosts."http://${cfg.intraDomain}" = {
+      listenAddresses = config.polaris.services.caddy.internalListenAddresses;
+      extraConfig = "redir https://${cfg.domain}{uri}";
     };
   };
 }

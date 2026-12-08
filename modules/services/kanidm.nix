@@ -66,7 +66,7 @@ in
               "prasol258@gmail.com"
             ];
             groups = [
-              "oauth2_proxy.authtest_access"
+              "pomerium.authtest_access"
               "oracle-cloud-infrastructure.access"
               "nextcloud.access"
               "paperless.access"
@@ -119,65 +119,7 @@ in
           };
         };
 
-        groups."oauth2_proxy.authtest_access" = { };
-        groups."oauth2_proxy.paperless_django_admin".members = [
-          "paperless.django_admin"
-        ];
-        groups."oauth2_proxy.immich_admin".members = [
-          "immich.role.admin"
-        ];
-        groups."oauth2_proxy.forgejo_admin".members = [
-          "forgejo.admin"
-        ];
-        groups."oauth2_proxy.karakeep_admin".members = [
-          "karakeep.admin"
-        ];
         groups."hydra.downloads" = { };
-        groups."oauth2_proxy.hydra_downloads".members = [
-          "hydra.downloads"
-        ];
-        groups."oauth2_proxy.access".members = [
-          "oauth2_proxy.authtest_access"
-          "oauth2_proxy.paperless_django_admin"
-          "oauth2_proxy.immich_admin"
-          "oauth2_proxy.forgejo_admin"
-          "oauth2_proxy.karakeep_admin"
-          "oauth2_proxy.hydra_downloads"
-        ];
-        systems.oauth2.${cfg-svc.oauth2_proxy.client_id} = {
-          displayName = "oauth2-proxy";
-          imageFile = "${root + "/assets/sso-images/oauth2-proxy.svg"}";
-          originLanding = "https://authtest.girl.pp.ua/";
-
-          preferShortUsername = true;
-
-          basicSecretFile = config.security.nix-secrets.templates."kanidm/oauth2_proxy/clientSecret".path;
-          originUrl = lib.map (domain: "https://${domain}${cfg-svc.oauth2_proxy.urlPrefix}/callback") [
-            "authtest.girl.pp.ua"
-            cfg-svc.paperless.domain
-            cfg-svc.paperless.intraDomain
-            cfg-svc.immich.domain
-            cfg-svc.forgejo.domain
-            cfg-svc.karakeep.domain
-            cfg-svc.hydra.domain
-          ];
-
-          scopeMaps."oauth2_proxy.access" = [
-            "profile"
-            "email"
-            "groups"
-            "openid"
-          ];
-
-          claimMaps.groups.valuesByGroup = {
-            "oauth2_proxy.authtest_access" = [ "authtest_access" ];
-            "oauth2_proxy.paperless_django_admin" = [ "paperless_django_admin" ];
-            "oauth2_proxy.immich_admin" = [ "immich_admin" ];
-            "oauth2_proxy.forgejo_admin" = [ "forgejo_admin" ];
-            "oauth2_proxy.karakeep_admin" = [ "karakeep_admin" ];
-            "oauth2_proxy.hydra_downloads" = [ "hydra_downloads" ];
-          };
-        };
 
         groups."oracle-cloud-infrastructure.access" = { };
         systems.oauth2."oracle-cloud-infrastructure" = {
@@ -230,7 +172,7 @@ in
         };
 
         groups."paperless.access" = { };
-        # XXX: this is currently no-op, except allowing access to admin page through oauth2-proxy
+        # XXX: this is currently no-op, except allowing access to admin page through pomerium
         groups."paperless.django_admin" = { };
         systems.oauth2.${cfg-svc.paperless.client_id} = {
           displayName = "Paperless-ngx";
@@ -470,7 +412,7 @@ in
           group = "kanidm";
         };
         clients = [
-          "oauth2_proxy"
+          "pomerium"
           "nextcloud"
           "paperless"
           "immich"

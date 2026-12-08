@@ -20,12 +20,12 @@ let
       # ...force reload so redirect properly takes over
       #
       # immich (3.4) treats an admin as logged out if GET /api/admin/config fails on load,
-      # so fake an empty one while oauth2-proxy is 403ing it.
+      # so fake an empty one while pomerium is 403ing it.
       # admin pages always reload (above), so they never see the fake
       script = ''
         document.addEventListener('click', (e) => {
           const a = e.target.closest?.('a[href="/admin"], a[href^="/admin/"]');
-          if (a) a.dataset.sveltekitReload = document.cookie.includes('_oauth2_proxy_pass=') ? 'off' : 'true';
+          if (a) a.dataset.sveltekitReload = document.cookie.includes('_pomerium_pass=') ? 'off' : 'true';
         }, true);
 
         const nativeFetch = window.fetch;
@@ -78,7 +78,14 @@ in
   };
 
   config = lib.mkIf cfg.enable {
-    polaris.services.oauth2_proxy.enable = true;
+    polaris.services.pomerium = {
+      enable = true;
+      routes.immich-admin = {
+        inherit (cfg) domain;
+        to = "http://localhost:${toString config.services.immich.port}";
+        group = "immich_admin";
+      };
+    };
 
     polaris.backup2 = {
       paths = [ config.services.immich.mediaLocation ];
@@ -174,7 +181,7 @@ in
       extraConfig = ''
         import encode
 
-        import oauth2_proxy_handle
+        import pomerium_handle
 
         @admin {
           path /admin /admin/*
@@ -187,7 +194,7 @@ in
           not path /api/admin/maintenance/status /api/admin/maintenance/login
         }
         handle @admin {
-          import oauth2_proxy_secure_external "immich_admin"
+          import pomerium_secure_external
           reverse_proxy http://localhost:${toString config.services.immich.port}
         }
 

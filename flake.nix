@@ -157,6 +157,16 @@
                   exec ${inputs'.nix-secrets.packages.nix-secrets}/bin/nix-secrets \
                     -i "$HOME/.ssh/nixos_infra" "$@"
                 '')
+                (pkgs.writeShellApplication {
+                  name = "device-cert";
+                  runtimeInputs = with pkgs; [
+                    age
+                    openssl
+                    git
+                    coreutils
+                  ];
+                  text = builtins.readFile ./data/device-ca/issue.sh;
+                })
               ]
               ++ (with pkgs; [
                 nil

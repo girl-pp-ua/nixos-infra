@@ -48,7 +48,14 @@ in
   };
 
   config = lib.mkIf cfg.enable {
-    polaris.services.oauth2_proxy.enable = true;
+    polaris.services.pomerium = {
+      enable = true;
+      routes.forgejo-admin = {
+        inherit (cfg) domain;
+        to = "unix://${config.services.forgejo.settings.server.HTTP_ADDR}";
+        group = "forgejo_admin";
+      };
+    };
 
     polaris.backup2 = {
       paths = [ config.services.forgejo.stateDir ];
@@ -478,7 +485,7 @@ in
         import encode
         respond /metrics 404
 
-        import oauth2_proxy_handle
+        import pomerium_handle
 
         # force interactive login on session expiry
         @kanidm_silent {
@@ -489,7 +496,7 @@ in
 
         @admin path /admin /admin/* /api/v1/admin/*
         handle @admin {
-          import oauth2_proxy_secure_external "forgejo_admin"
+          import pomerium_secure_external
           reverse_proxy unix/${config.services.forgejo.settings.server.HTTP_ADDR}
         }
 

@@ -182,7 +182,14 @@ in
         '';
       };
       services.postgresql.enable = true;
-      polaris.services.oauth2_proxy.enable = true;
+      polaris.services.pomerium = {
+        enable = true;
+        routes.hydra-downloads = {
+          inherit (cfg) domain;
+          to = "http://127.0.0.1:${toString cfg.port}";
+          group = "hydra_downloads";
+        };
+      };
 
       services.anubis.instances.hydra.settings = {
         TARGET = "http://127.0.0.1:${toString cfg.port}";
@@ -349,11 +356,11 @@ in
             import encode
             import norobot
 
-            import oauth2_proxy_handle
+            import pomerium_handle
 
             @downloads path_regexp hydra_downloads ^/(nix-cache-info|nar/.*|[0-9a-z]{32}\.narinfo|build/[0-9]+/(download|download-by-type|nix|output|contents|reproduce)(/.*)?|(.*/)?channel(/.*)?)$
             handle @downloads {
-              import oauth2_proxy_secure_external "hydra_downloads"
+              import pomerium_secure_external
               reverse_proxy 127.0.0.1:${toString cfg.port}
             }
 
@@ -363,7 +370,7 @@ in
 
             @anubis {
               not client_ip ${lib.concatStringsSep " " config.polaris.trustedNetworks}
-              not path /api/* /ws* ${config.polaris.services.oauth2_proxy.urlPrefix}/*
+              not path /api/* /ws* /.pomerium/*
               not path_regexp /badge$
             }
             handle @anubis {

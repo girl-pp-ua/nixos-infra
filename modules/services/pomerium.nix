@@ -1,0 +1,336 @@
+{
+  config,
+  lib,
+  libx,
+  ...
+}:
+let
+  cfg = config.polaris.services.pomerium;
+  inherit (config.networking) hostName;
+  isAuthHost = hostName == cfg.authHost;
+  authHostAddr = config.polaris.hosts.${cfg.authHost}.internal.ipv4;
+  grpcAddr = if isAuthHost then authHostAddr else "127.0.0.1";
+  cookieExpire = 14 * 3600; # (in seconds)
+  idp = libx.idp {
+    inherit (config.polaris.services.kanidm) domain;
+    inherit (cfg) client_id;
+  };
+
+  # `groups` claim value (what routes check) -> kanidm groups granting it
+  claimGroups = {
+    authtest_access = [ ];
+    paperless_access = [ "paperless.access" ];
+    paperless_django_admin = [ "paperless.django_admin" ];
+    immich_admin = [ "immich.role.admin" ];
+    forgejo_admin = [ "forgejo.admin" ];
+    karakeep_admin = [ "karakeep.admin" ];
+    hydra_downloads = [ "hydra.downloads" ];
+  };
+  kanidmGroup = claim: "pomerium.${claim}";
+
+  deviceCert = config.polaris.services.caddy.deviceCert;
+  devicePolicy = names: ''
+    package pomerium.policy
+
+    default allow := false
+
+    allow if input.http.headers["${deviceCert.header}"] in {${
+      lib.concatMapStringsSep ", " (n: builtins.toJSON deviceCert.fingerprints.${n}) names
+    }}
+  '';
+
+  mkRoute =
+    r:
+    {
+      from = "https://${r.domain}";
+      preserve_host_header = true;
+      pass_identity_headers = false;
+      remove_request_headers = [
+        deviceCert.header
+      ]
+      ++ lib.optionals r.public [
+        "Cookie"
+        "Authorization"
+      ];
+    }
+    // lib.filterAttrs (_: v: v != null) {
+      inherit (r)
+        prefix
+        regex
+        to
+        response
+        ;
+    }
+    // (
+      if r.public then
+        {
+          allow_public_unauthenticated_access = true;
+          set_response_headers = {
+            X-Content-Type-Options = "nosniff";
+            Referrer-Policy = "no-referrer";
+            Cache-Control = "private, no-store";
+          };
+        }
+      else
+        { policy.allow."or" = [ { "claim/groups" = r.group; } ]; }
+    )
+    // lib.optionalAttrs (r.devices != [ ]) {
+      sub_policies = [
+        {
+          id = "devices";
+          name = "device certificate";
+          rego = [ (devicePolicy r.devices) ];
+        }
+      ];
+    };
+  # pomerium takes the first matching route: regex routes, then longest prefix
+  routeOrder = r: [
+    (if r.regex != null then 0 else 1)
+    (-(lib.stringLength (toString r.prefix)))
+  ];
+
+  pomeriumUpstream = "127.0.0.1:${toString cfg.port}";
+  forward = ''
+    @pomerium_background header_regexp Sec-Fetch-Mode ^(cors|no-cors|same-origin|websocket)$
+    handle @pomerium_background {
+      reverse_proxy ${pomeriumUpstream} {
+        @pomerium_signin header Location https://${cfg.authDomain}/*
+        handle_response @pomerium_signin {
+          respond 403
+        }
+      }
+    }
+    handle {
+      reverse_proxy ${pomeriumUpstream}
+    }
+  '';
+in
+{
+  options.polaris.services.pomerium = {
+    enable = lib.mkEnableOption "pomerium";
+    port = lib.mkOption {
+      type = lib.types.port;
+      default = 16022;
+    };
+    grpcPort = lib.mkOption {
+      type = lib.types.port;
+      default = 16023;
+    };
+    authHost = lib.mkOption {
+      type = lib.types.str;
+      default = "oci1";
+    };
+    authDomain = lib.mkOption {
+      type = lib.types.str;
+      default = "auth.lunya.cc";
+    };
+    client_id = lib.mkOption {
+      type = lib.types.str;
+      default = "pomerium";
+    };
+    routes = lib.mkOption {
+      description = "Pomerium routes, matched by domain and prefix or regex.";
+      default = { };
+      type = lib.types.attrsOf (
+        lib.types.submodule {
+          options = {
+            domain = lib.mkOption { type = lib.types.str; };
+            prefix = lib.mkOption {
+              type = with lib.types; nullOr str;
+              default = null;
+              example = "/admin/";
+            };
+            regex = lib.mkOption {
+              type = with lib.types; nullOr str;
+              default = null;
+              example = "^/share/[A-Za-z0-9]+$";
+            };
+            to = lib.mkOption {
+              type = with lib.types; nullOr str;
+              default = null;
+              example = "http://127.0.0.1:8080";
+            };
+            response = lib.mkOption {
+              type = with lib.types; nullOr attrs;
+              default = null;
+              example = {
+                status = 200;
+                body = "OK";
+              };
+            };
+            group = lib.mkOption {
+              type = with lib.types; nullOr str;
+              default = null;
+              description = "Value of the kanidm `groups` claim required for access.";
+            };
+            public = lib.mkOption {
+              type = lib.types.bool;
+              default = false;
+              description = ''
+                Allow unauthenticated access. Cookies and `Authorization` are stripped,
+                so upstream never sees a session on this route. Keep `regex` tight.
+              '';
+            };
+            devices = lib.mkOption {
+              type = with lib.types; listOf str;
+              default = [ ];
+              description = ''
+                Devices from `polaris.services.caddy.deviceCert.fingerprints` allowed without SSO.
+                Only use on sites that `import device_cert` at the tls edge.
+              '';
+            };
+          };
+        }
+      );
+    };
+  };
+
+  config = lib.mkMerge [
+    {
+      services.kanidm.provision = lib.mkIf config.polaris.services.kanidm.enable {
+        groups =
+          lib.mapAttrs' (
+            claim: members: lib.nameValuePair (kanidmGroup claim) { inherit members; }
+          ) claimGroups
+          // {
+            "pomerium.access".members = map kanidmGroup (lib.attrNames claimGroups);
+          };
+
+        systems.oauth2.${cfg.client_id} = {
+          displayName = "Pomerium AuthTest";
+          originLanding = "https://authtest.girl.pp.ua/";
+          preferShortUsername = true;
+          basicSecretFile = config.security.nix-secrets.templates."kanidm/pomerium/clientSecret".path;
+          originUrl = "https://${cfg.authDomain}/oauth2/callback";
+          scopeMaps."pomerium.access" = [
+            "profile"
+            "email"
+            "groups"
+            "openid"
+          ];
+          claimMaps.groups.valuesByGroup = lib.mapAttrs' (
+            claim: _: lib.nameValuePair (kanidmGroup claim) [ claim ]
+          ) claimGroups;
+        };
+      };
+
+    }
+    (lib.mkIf cfg.enable {
+      assertions =
+        let
+          routes = lib.attrValues cfg.routes;
+          checks = {
+            "set exactly one of `to` or `response`" = r: (r.to == null) != (r.response == null);
+            "set either `group` or `public`" = r: r.public == (r.group == null);
+            "`prefix` and `regex` are exclusive" = r: r.prefix == null || r.regex == null;
+            "unknown device in `devices`" = r: lib.all (n: deviceCert.fingerprints ? ${n}) r.devices;
+          };
+        in
+        [
+          {
+            assertion = lib.allUnique (
+              map (r: [
+                r.domain
+                r.prefix
+                r.regex
+              ]) routes
+            );
+            message = "polaris.services.pomerium.routes: duplicate domain + prefix/regex";
+          }
+        ]
+        ++ lib.mapAttrsToList (message: check: {
+          assertion = lib.all check routes;
+          message = "polaris.services.pomerium.routes: ${message}";
+        }) checks;
+
+      services.pomerium = {
+        enable = true;
+        secretsFile = config.security.nix-secrets.templates."pomerium.env".path;
+        settings = {
+          services = if isAuthHost then "all" else "proxy,authorize";
+          address = pomeriumUpstream;
+          insecure_server = true; # caddy terminates tls
+          xff_num_trusted_hops = 1;
+          skip_xff_append = true; # keep the hop count apps see the same as without pomerium
+
+          grpc_address = "${grpcAddr}:${toString cfg.grpcPort}";
+          grpc_insecure = true; # tailnet only, requests are signed with the shared secret
+          authorize_service_url = "http://${grpcAddr}:${toString cfg.grpcPort}";
+          databroker_service_url = "http://${authHostAddr}:${toString cfg.grpcPort}";
+          authenticate_service_url = "https://${cfg.authDomain}";
+
+          idp_provider = "oidc";
+          idp_provider_url = idp.oidc_issuer_uri;
+          idp_client_id = cfg.client_id;
+          idp_scopes = [
+            "openid"
+            "profile"
+            "email"
+            "groups"
+          ];
+          cookie_expire = "${toString cookieExpire}s";
+
+          routes = map mkRoute (lib.sortOn routeOrder (lib.attrValues cfg.routes));
+        };
+      };
+
+      systemd.services.pomerium = {
+        after = [
+          "nss-lookup.target"
+          "tailscaled.service"
+        ]
+        ++ lib.optionals config.polaris.services.kanidm.enable [
+          "kanidm.service"
+        ];
+        # oidc discovery fails if sso doesn't resolve, keep retrying
+        startLimitIntervalSec = lib.mkForce 0;
+        serviceConfig = {
+          Restart = "always";
+          RestartSec = "5s";
+        };
+      };
+
+      services.caddy.virtualHosts = lib.mkIf isAuthHost {
+        ${cfg.authDomain}.extraConfig = ''
+          import norobot
+          reverse_proxy ${pomeriumUpstream}
+        '';
+      };
+
+      services.caddy.extraConfig = ''
+        (pomerium_handle) {
+          handle /.pomerium/* {
+            # readable from js, lets frontends tell if the pomerium session is still alive
+            @callback path /.pomerium/callback /.pomerium/callback/
+            header @callback +Set-Cookie "_pomerium_pass=1; Path=/; Max-Age=${toString cookieExpire}; Secure; SameSite=Lax"
+            reverse_proxy ${pomeriumUpstream}
+          }
+        }
+        (pomerium_secure) {
+          ${forward}
+        }
+        # (implicitly trust requests from inside tailnet)
+        (pomerium_secure_external) {
+          @pomerium_external not client_ip ${lib.concatStringsSep " " config.polaris.trustedNetworks}
+          handle @pomerium_external {
+            ${forward}
+          }
+        }
+      '';
+
+      security.nix-secrets = {
+        secrets."pomerium/clientSecret" = { };
+        secrets."pomerium/sharedSecret" = { };
+        secrets."pomerium/cookieSecret" = { };
+        templates."pomerium.env" = {
+          mode = "0400";
+          content = ''
+            IDP_CLIENT_SECRET=${config.security.nix-secrets.secrets."pomerium/clientSecret".templateKey}
+            SHARED_SECRET=${config.security.nix-secrets.secrets."pomerium/sharedSecret".templateKey}
+            COOKIE_SECRET=${config.security.nix-secrets.secrets."pomerium/cookieSecret".templateKey}
+          '';
+        };
+      };
+    })
+  ];
+}

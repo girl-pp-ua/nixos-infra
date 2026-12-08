@@ -33,6 +33,24 @@ in
       ];
     };
 
+    deviceCert = {
+      ca = lib.mkOption {
+        type = lib.types.path;
+        readOnly = true;
+        default = ../../../data/device-ca/ca.pem;
+      };
+      header = lib.mkOption {
+        type = lib.types.str;
+        readOnly = true;
+        default = "X-Polaris-Device";
+      };
+      fingerprints = lib.mkOption {
+        type = with lib.types; attrsOf str;
+        readOnly = true;
+        default = import ../../../data/device-ca/devices.nix;
+      };
+    };
+
     plugins = {
       enable = lib.mkEnableOption "plugins" // {
         default = cfg.plugins.webdav;
@@ -80,6 +98,18 @@ in
         }
         (encode) {
           encode zstd gzip
+        }
+        # on the tls-terminating site: verify an optional device cert and assert its fingerprint downstream
+        (device_cert) {
+          tls {
+            client_auth {
+              mode verify_if_given
+              trust_pool file ${cfg.deviceCert.ca}
+            }
+          }
+          request_header -${cfg.deviceCert.header}
+          @device_cert expression {http.request.tls.client.fingerprint} != ""
+          request_header @device_cert ${cfg.deviceCert.header} {http.request.tls.client.fingerprint}
         }
         (norobot) {
           header {

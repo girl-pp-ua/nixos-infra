@@ -1,6 +1,7 @@
 {
   config,
   lib,
+  root,
   secrets,
   ...
 }:
@@ -84,6 +85,11 @@ in
       name: instance: lib.nameValuePair "gatus-${name}" { inherit (instance) port; }
     ) config.services.gatus.instances;
 
+    security.nix-secrets.secrets."gatus/paperlessDeviceKey" = { };
+    systemd.services.gatus-girl-pp-ua.serviceConfig.LoadCredential = [
+      "paperless-device.key:${config.security.nix-secrets.secrets."gatus/paperlessDeviceKey".path}"
+    ];
+
     services.gatus = {
       # package = gatus';
       instances = {
@@ -135,9 +141,17 @@ in
                   "[STATUS] == 200"
                   "[BODY].healthy == true"
                 ];
-                paperless = mkUrl' "https://${cfg-svc.paperless.domain}/" [
-                  "[STATUS] == 200"
-                ];
+                # 401 comes from paperless itself, so it proves the device cert got through pomerium
+                paperless =
+                  mkUrl' "https://${cfg-svc.paperless.domain}/api/" [
+                    "[STATUS] == 401"
+                  ]
+                  // {
+                    client.tls = {
+                      certificate-file = "${root + "/data/device-ca/certs/gatus.pem"}";
+                      private-key-file = "/run/credentials/gatus-girl-pp-ua.service/paperless-device.key";
+                    };
+                  };
                 immich = mkUrl' "https://${cfg-svc.immich.domain}/api/server/ping" [
                   "[STATUS] == 200"
                   "[BODY].res == pong"

@@ -22,7 +22,7 @@
     ./minecraft-servers
     ./monitoring
     ./ntfy.nix
-    ./oauth2-proxy.nix
+    ./pomerium.nix
     ./paperless.nix
     ./tailscale.nix
   ];

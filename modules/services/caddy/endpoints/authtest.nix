@@ -11,11 +11,20 @@ in
     enable = lib.mkEnableOption "caddy authtest endpoint";
   };
   config = lib.mkIf cfg.enable {
-    polaris.services.oauth2_proxy.enable = true;
+    polaris.services.pomerium = {
+      enable = true;
+      routes.authtest = {
+        domain = "authtest.girl.pp.ua";
+        response = {
+          status = 200;
+          body = "OK";
+        };
+        group = "authtest_access";
+      };
+    };
     services.caddy.virtualHosts."authtest.girl.pp.ua".extraConfig = ''
-      import oauth2_proxy_handle
-      import oauth2_proxy_secure "authtest_access"
-      respond "OK"
+      import pomerium_handle
+      import pomerium_secure
     '';
   };
 }
