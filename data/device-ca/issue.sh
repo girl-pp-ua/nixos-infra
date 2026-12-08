@@ -40,7 +40,7 @@ if [ "$pem" = 1 ]; then
   echo "wrote $name.pem and $name.key" >&2
 else
   # old android keystores only take the legacy p12 ciphers, set P12_LEGACY=1 for those
-  openssl pkcs12 -export ${P12_LEGACY:+-legacy} -name "$name" \
+  openssl pkcs12 -export ${P12_LEGACY:+-legacy} ${P12_PASS:+-passout env:P12_PASS} -name "$name" \
     -inkey "$tmp/device.key" -in "$tmp/device.pem" -certfile "$ca_cert" -out "$name.p12"
   echo "wrote $name.p12" >&2
 fi
