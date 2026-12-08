@@ -44,6 +44,21 @@ let
         "<a href=\"https://${cfg.importer.domain}/\" class=\"nav-link\">"
         "<em class=\"nav-icon bi bi-download\"></em><p>Import data</p>"
       ];
+
+      # passp ort's /oauth/authorize wants a StatefulGuard, so the importer's oauth login 500s.
+      # https://github.com/firefly-iii/firefly-iii/issues/6619
+      guard = "app/Support/Authentication/RemoteUserGuard.php";
+      guardClass = "class RemoteUserGuard implements Guard\n{";
+      guardPatched = ''
+        class RemoteUserGuard implements \Illuminate\Contracts\Auth\StatefulGuard
+        {
+            public function attempt(array $credentials = [], $remember = false): bool { return false; }
+            public function once(array $credentials = []): bool { return false; }
+            public function login(Authenticatable $user, $remember = false): void { $this->setUser($user); }
+            public function loginUsingId($id, $remember = false): bool { return false; }
+            public function onceUsingId($id): bool { return false; }
+            public function logout(): void { $this->user = null; }
+      '';
     in
     pkgs.runCommand "firefly-iii-${base.version}"
       {
@@ -51,13 +66,19 @@ let
       }
       ''
         cp -rs --no-preserve=mode ${base} $out
-        for f in artisan bootstrap/app.php public/index.php; do
+        # composer's autoloader resolves classes from its own __DIR__, so it must live here for the guard override
+        pushd ${base}
+        for f in artisan bootstrap/app.php public/index.php vendor/autoload.php vendor/composer/*.php; do
           rm $out/$f
-          cp ${base}/$f $out/$f
+          cp $f $out/$f
         done
+        popd
         rm $out/${sidebar}
         substitute ${base}/${sidebar} $out/${sidebar} \
           --replace-fail ${lib.escapeShellArg exportItem} ${lib.escapeShellArg (exportItem + importItem)}
+        rm $out/${guard}
+        substitute ${base}/${guard} $out/${guard} \
+          --replace-fail "$(printf ${lib.escapeShellArg guardClass})" ${lib.escapeShellArg guardPatched}
       ''
   ) { };
 
