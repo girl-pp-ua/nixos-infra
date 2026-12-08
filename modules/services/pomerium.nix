@@ -2,6 +2,7 @@
   config,
   lib,
   libx,
+  root,
   ...
 }:
 let
@@ -113,6 +114,10 @@ in
       type = lib.types.port;
       default = 16023;
     };
+    metricsPort = lib.mkOption {
+      type = lib.types.port;
+      default = 16024;
+    };
     authHost = lib.mkOption {
       type = lib.types.str;
       description = "Host running authenticate and the databroker.";
@@ -194,8 +199,9 @@ in
         groups."authtest.access" = { };
 
         systems.oauth2.${cfg.client_id} = {
-          displayName = "Pomerium AuthTest";
-          originLanding = "https://authtest.girl.pp.ua/";
+          displayName = "Pomerium";
+          imageFile = "${root + "/assets/sso-images/pomerium.svg"}";
+          originLanding = "https://${cfg.authDomain}/.pomerium/";
           preferShortUsername = true;
           basicSecretFile = config.security.nix-secrets.templates."kanidm/pomerium/clientSecret".path;
           originUrl = "https://${cfg.authDomain}/oauth2/callback";
@@ -272,9 +278,20 @@ in
             "groups"
           ];
           cookie_expire = "${toString cookieExpire}s";
+          timeout_read = "0s"; # 0s = disable :p
+
+          metrics_address = ":${toString cfg.metricsPort}";
 
           routes = map mkRoute (lib.sortOn routeOrder (lib.attrValues cfg.routes));
+        }
+        // lib.optionalAttrs isAuthHost {
+          databroker_storage_type = "file";
+          databroker_storage_connection_string = "file:///var/lib/pomerium/databroker";
         };
+      };
+
+      polaris.services.monitoring.exports.pomerium = {
+        port = cfg.metricsPort;
       };
 
       networking.firewall.interfaces.${config.services.tailscale.interfaceName}.allowedTCPPorts =
