@@ -107,9 +107,7 @@ in
               trust_pool file ${cfg.deviceCert.ca}
             }
           }
-          request_header -${cfg.deviceCert.header}
-          @device_cert expression {http.request.tls.client.fingerprint} != ""
-          request_header @device_cert ${cfg.deviceCert.header} {http.request.tls.client.fingerprint}
+          request_header ${cfg.deviceCert.header} {http.request.tls.client.fingerprint}
         }
         (norobot) {
           header {

@@ -221,9 +221,8 @@ in
                     "[STATUS] == 200"
                     "[BODY].healthy == true"
                   ];
-                  # 401 comes from paperless itself, so it proves the device cert got through pomerium
                   paperless =
-                    mkUrl' "https://${cfg-svc.paperless.domain}/api/" [
+                    mkUrl' "https://${cfg-svc.paperless.domain}/api/documents/" [
                       "[STATUS] == 401"
                     ]
                     // {
