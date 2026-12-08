@@ -225,6 +225,15 @@ in
 
     }
     (lib.mkIf cfg.enable {
+      # TODO drop once pomerium vendors cockroachdb/swiss that builds on go 1.27
+      nixpkgs.overlays = [
+        (final: prev: {
+          pomerium = prev.pomerium.override {
+            buildGoModule = final.buildGo126Module;
+          };
+        })
+      ];
+
       assertions =
         let
           routes = lib.attrValues cfg.routes;
