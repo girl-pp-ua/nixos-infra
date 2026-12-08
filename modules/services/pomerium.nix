@@ -36,6 +36,7 @@ let
     {
       from = "https://${r.domain}";
       preserve_host_header = true;
+      allow_websockets = true;
       pass_identity_headers = false;
       remove_request_headers = [
         deviceCert.header
