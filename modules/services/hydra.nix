@@ -15,13 +15,8 @@ let
   };
   hostName = config.networking.hostName;
 
-  hosts = inputs.self.nixosConfigurations;
-  hydraHost = lib.findFirst (name: hosts.${name}.config.polaris.services.hydra.enable) null (
-    lib.attrNames hosts
-  );
-  builderHosts = lib.filter (name: hosts.${name}.config.polaris.services.hydra.builder.enable) (
-    lib.attrNames hosts
-  );
+  hydraHost = cfg.on;
+  builderHosts = lib.attrNames cfg.builders;
 
   # local clone with bumped inputs
   flakeUpdateDir = "/var/lib/hydra-flake-update";
@@ -90,8 +85,7 @@ in
 {
   imports = [ inputs.hydra.nixosModules.hydra ];
 
-  options.polaris.services.hydra = {
-    enable = lib.mkEnableOption "hydra";
+  options.polaris.services.hydra = libx.placement lib config cfg // {
     port = lib.mkOption {
       type = lib.types.port;
       default = 16109;
@@ -136,22 +130,65 @@ in
         }
       );
     };
-    # dials in to the queue runner over tailscale
-    builder = {
-      enable = lib.mkEnableOption "hydra builder";
-      maxJobs = lib.mkOption {
-        type = lib.types.ints.positive;
-        default = 4;
-      };
-      speedFactor = lib.mkOption {
-        type = lib.types.ints.positive;
-        default = 1;
-      };
+    # dial in to the queue runner over tailscale
+    builders = lib.mkOption {
+      description = "Builder hosts.";
+      default = { };
+      type = lib.types.attrsOf (
+        lib.types.submodule {
+          options = {
+            maxJobs = lib.mkOption {
+              type = lib.types.ints.positive;
+              default = 4;
+            };
+            speedFactor = lib.mkOption {
+              type = lib.types.ints.positive;
+              default = 1;
+            };
+          };
+        }
+      );
     };
   };
 
   config = lib.mkMerge [
     (lib.mkIf cfg.enable {
+      polaris.services.caddy.sites.hydra = {
+        inherit (cfg) on edge;
+        inherit (cfg) domain intraDomain;
+        originConfig = ''
+          import encode
+          import norobot
+
+          import pomerium_handle
+
+          @downloads path_regexp hydra_downloads ^/(nix-cache-info|nar/.*|[0-9a-z]{32}\.narinfo|build/[0-9]+/(download|download-by-type|nix|output|contents|reproduce)(/.*)?|(.*/)?channel(/.*)?)$
+          handle @downloads {
+            import pomerium_secure_external
+            reverse_proxy 127.0.0.1:${toString cfg.port}
+          }
+
+          handle_path /ws* {
+            reverse_proxy [::1]:${toString wsPort}
+          }
+
+          @anubis {
+            not client_ip ${lib.concatStringsSep " " config.polaris.trustedNetworks}
+            not path /api/* /ws* /.pomerium/*
+            not path_regexp /badge$
+          }
+          handle @anubis {
+            reverse_proxy unix/${config.services.anubis.instances.hydra.settings.BIND} {
+              header_up X-Real-IP {client_ip}
+            }
+          }
+
+          reverse_proxy 127.0.0.1:${toString cfg.port}
+        '';
+      };
+    })
+
+    (lib.mkIf cfg.enabled-here {
       services.hydra-dev = {
         enable = true;
         inherit (cfg) port;
@@ -349,56 +386,15 @@ in
         "gitlab:"
         "sourcehut:"
       ];
-
-      services.caddy.virtualHosts = {
-        "${cfg.domain}" = {
-          extraConfig = ''
-            import encode
-            import norobot
-
-            import pomerium_handle
-
-            @downloads path_regexp hydra_downloads ^/(nix-cache-info|nar/.*|[0-9a-z]{32}\.narinfo|build/[0-9]+/(download|download-by-type|nix|output|contents|reproduce)(/.*)?|(.*/)?channel(/.*)?)$
-            handle @downloads {
-              import pomerium_secure_external
-              reverse_proxy 127.0.0.1:${toString cfg.port}
-            }
-
-            handle_path /ws* {
-              reverse_proxy [::1]:${toString wsPort}
-            }
-
-            @anubis {
-              not client_ip ${lib.concatStringsSep " " config.polaris.trustedNetworks}
-              not path /api/* /ws* /.pomerium/*
-              not path_regexp /badge$
-            }
-            handle @anubis {
-              reverse_proxy unix/${config.services.anubis.instances.hydra.settings.BIND} {
-                header_up X-Real-IP {client_ip}
-              }
-            }
-
-            reverse_proxy 127.0.0.1:${toString cfg.port}
-          '';
-        };
-        "http://${cfg.intraDomain}" = {
-          listenAddresses = config.polaris.services.caddy.internalListenAddresses;
-          extraConfig = ''
-            import encode
-            reverse_proxy 127.0.0.1:${toString cfg.port}
-          '';
-        };
-      };
     })
 
-    (lib.mkIf (hydraHost != null && cfg.builder.enable) {
+    (lib.mkIf (cfg.enable && cfg.builders ? ${hostName}) {
       services.hydra-queue-builder-dev = {
         enable = true;
         queueRunnerAddr = "http://${config.polaris.hosts.${hydraHost}.internal.fqdn}:${toString grpcPort}";
         authorizationFile = secrets'."hydra/builders/${hostName}".path;
         settings = {
-          inherit (cfg.builder) maxJobs speedFactor;
+          inherit (cfg.builders.${hostName}) maxJobs speedFactor;
         };
         # builder exits when it can't reach the runner or the versions differ, which
         # fails the switch whenever this host activates before the hydra host
@@ -427,7 +423,7 @@ in
           "network-online.target"
           "nss-lookup.target"
         ]
-        ++ lib.optional (hydraHost == hostName) "hydra-queue-runner-dev.service";
+        ++ lib.optional cfg.enabled-here "hydra-queue-runner-dev.service";
         wants = [ "network-online.target" ];
         serviceConfig = {
           Type = lib.mkForce "simple";

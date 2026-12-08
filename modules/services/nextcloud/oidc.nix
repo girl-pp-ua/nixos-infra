@@ -13,7 +13,7 @@ let
   };
 in
 {
-  config = lib.mkIf cfg-nextcloud.enable {
+  config = lib.mkIf cfg-nextcloud.enabled-here {
     services.nextcloud = {
       extraApps = {
         inherit (config.services.nextcloud.package.packages.apps)

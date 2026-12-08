@@ -8,7 +8,7 @@ let
   cfg-nextcloud = config.polaris.services.nextcloud;
 in
 {
-  config = lib.mkIf cfg-nextcloud.enable {
+  config = lib.mkIf cfg-nextcloud.enabled-here {
     services.nextcloud = {
       imaginary.enable = true;
 
@@ -83,7 +83,10 @@ in
     # pre-generate previews for new files in the background
     systemd.services.nextcloud-preview-pregenerate = {
       # (nextcloud-setup is long done by the time this runs, so it doesn't order us after the db)
-      after = [ "nextcloud-setup.service" ] ++ lib.optional config.services.postgresql.enable "postgresql.target";
+      after = [
+        "nextcloud-setup.service"
+      ]
+      ++ lib.optional config.services.postgresql.enable "postgresql.target";
       requires = lib.optional config.services.postgresql.enable "postgresql.target";
       startAt = "*:0/10";
       serviceConfig = {

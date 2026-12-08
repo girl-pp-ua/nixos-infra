@@ -4,7 +4,6 @@
     # Base services
     ./caddy
     ./dns-server
-    ./experimental
     ./gatus
     ./nextcloud
     ./attic.nix
@@ -24,6 +23,7 @@
     ./ntfy.nix
     ./pomerium.nix
     ./paperless.nix
+    ./svn.nix
     ./tailscale.nix
   ];
 }

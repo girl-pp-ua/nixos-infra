@@ -10,7 +10,7 @@ in
     SOA = {
       nameServer = "localhost";
       adminEmail = "nobody@localhost";
-      serial = 2026112101; # YYYYMMDDNN
+      serial = 2026120801; # YYYYMMDDNN
     };
 
     subdomains = {
@@ -19,16 +19,7 @@ in
       dell-sv = with hosts.dell-sv.internal; host ipv4 ipv6;
       astra = with hosts.astra.internal; host ipv4 ipv6;
       amoeba = with hosts.amoeba.internal; host ipv4 ipv6;
-
-      nextcloud.CNAME = [ "dell-sv" ];
-      paperless.CNAME = [ "dell-sv" ];
-      immich.CNAME = [ "dell-sv" ];
-      forgejo.CNAME = [ "dell-sv" ];
-      home-assistant.CNAME = [ "dell-sv" ];
-      hydra.CNAME = [ "amoeba" ];
-      grafana.CNAME = [ "amoeba" ];
-      cache.CNAME = [ "amoeba" ];
-      svn.CNAME = [ "astra" ];
+      # services are generated, see polaris.services.dns-server.cnames
     };
   };
 }

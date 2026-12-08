@@ -102,8 +102,7 @@ let
   '';
 in
 {
-  options.polaris.services.bookorbit = {
-    enable = lib.mkEnableOption "bookorbit";
+  options.polaris.services.bookorbit = libx.placement lib config cfg // {
     port = lib.mkOption {
       type = lib.types.port;
       default = 16110;
@@ -176,129 +175,131 @@ in
     };
   };
 
-  config = lib.mkIf cfg.enable {
-    polaris.backup2 = {
-      paths = [
-        "/var/lib/bookorbit"
-        cfg.booksDir
-      ];
-      exclude = [
-        "/var/lib/bookorbit/tmp"
-        "/var/lib/bookorbit/upload-sessions"
-      ];
-      postgresql.databases = [
-        "bookorbit"
-      ];
-    };
-
-    services.bookorbit = {
-      enable = true;
-      createDatabaseLocally = true;
-      environment = {
-        HOST = "127.0.0.1";
-        PORT = cfg.port;
-        APP_URL = "https://${cfg.domain}";
-        TRUST_PROXY = lib.concatStringsSep "," config.polaris.trustedNetworks;
-        LIBRARY_BROWSE_ROOT = cfg.booksDir;
-        DISABLE_LOCAL_AUTH = "true";
-      };
-      environmentFile = config.security.nix-secrets.templates."bookorbit.env".path;
-    };
-
-    systemd.tmpfiles.rules = [
-      "d ${cfg.booksDir} 0750 ${config.services.bookorbit.user} ${config.services.bookorbit.group} -"
-    ];
-
-    systemd.services.bookorbit-sso-provision = {
-      description = "BookOrbit SSO provisioning";
-      after = [ "bookorbit-migrate.service" ];
-      requires = [ "bookorbit-migrate.service" ];
-      wantedBy = [ "multi-user.target" ];
-      path = [ config.services.postgresql.package ];
-      serviceConfig = {
-        Type = "oneshot";
-        RemainAfterExit = true;
-        User = config.services.bookorbit.user;
-        Group = config.services.bookorbit.group;
-        LoadCredential = [
-          "clientSecret:${config.security.nix-secrets.secrets."bookorbit/clientSecret".path}"
-        ];
-      };
-      script = ''
-        BOOKORBIT_CLIENT_SECRET="$(cat "$CREDENTIALS_DIRECTORY/clientSecret")"
-        export BOOKORBIT_CLIENT_SECRET
-        psql "${config.services.bookorbit.environment.DATABASE_URL}" -v ON_ERROR_STOP=1 --single-transaction \
-          --set=slug=${lib.escapeShellArg cfg.sso.slug} \
-          --set=display_name=${lib.escapeShellArg cfg.sso.displayName} \
-          --set=issuer_uri=${lib.escapeShellArg idp.oidc_issuer_uri} \
-          --set=client_id=${lib.escapeShellArg cfg.client_id} \
-          --set=scopes=${lib.escapeShellArg "openid profile email groups"} \
-          --set=claim_mapping=${
-            lib.escapeShellArg (
-              builtins.toJSON {
-                username = "preferred_username";
-                name = "name";
-                email = "email";
-                groups = cfg.sso.permissionsClaim;
-              }
-            )
-          } \
-          --set=auto_provision=${
-            lib.escapeShellArg (
-              builtins.toJSON {
-                enabled = true;
-                allowLocalLinking = true;
-                defaultPermissionNames = [ ];
-              }
-            )
-          } \
-          --set=permissions=${lib.escapeShellArg (builtins.toJSON (lib.unique (lib.concatLists (lib.attrValues cfg.sso.permissions))))} \
-          --set=dummy_username=dummy-user \
-          --set=dummy_name=${lib.escapeShellArg "dummy user, do not delete"} \
-          --set=password_hash="\$2b\$12\$$(tr -dc 'A-Za-z0-9./' < /dev/urandom | head -c 53)" \
-          --set=subject="dummy:$(tr -dc 'a-f0-9' < /dev/urandom | head -c 32)" \
-          -f ${provisionSql}
-      '';
-    };
-
-    systemd.services.bookorbit = {
-      after = [ "bookorbit-sso-provision.service" ];
-      wants = [ "bookorbit-sso-provision.service" ];
-    };
-
-    security.nix-secrets.secrets = {
-      "bookorbit/clientSecret" = { };
-      "bookorbit/jwt_secret" = { };
-      "bookorbit/podcast_encryption_key" = { };
-      "bookorbit/book_request_encryption_key" = { };
-      "bookorbit/setup_bootstrap_token" = { };
-    };
-    security.nix-secrets.templates."bookorbit.env" = {
-      mode = "0400";
-      content = ''
-        JWT_SECRET=${config.security.nix-secrets.secrets."bookorbit/jwt_secret".templateKey}
-        PODCAST_ENCRYPTION_KEY=${config.security.nix-secrets.secrets."bookorbit/podcast_encryption_key".templateKey}
-        BOOK_REQUEST_ENCRYPTION_KEY=${config.security.nix-secrets.secrets."bookorbit/book_request_encryption_key".templateKey}
-        SETUP_BOOTSTRAP_TOKEN=${config.security.nix-secrets.secrets."bookorbit/setup_bootstrap_token".templateKey}
-      '';
-    };
-
-    services.caddy.virtualHosts = {
-      "${cfg.domain}" = {
-        extraConfig = ''
+  config = lib.mkMerge [
+    (lib.mkIf cfg.enable {
+      polaris.services.caddy.sites.bookorbit = {
+        inherit (cfg) on edge;
+        inherit (cfg) domain intraDomain;
+        originConfig = ''
           import encode
           import norobot
           header /assets/* >Cache-Control "public, max-age=31536000, immutable"
           reverse_proxy localhost:${toString cfg.port}
         '';
       };
-      "http://${cfg.intraDomain}" = {
-        listenAddresses = config.polaris.services.caddy.internalListenAddresses;
-        extraConfig = ''
-          import encode
-          reverse_proxy localhost:${toString cfg.port}
+    })
+    (lib.mkIf cfg.enabled-here {
+      polaris.backup2 = {
+        paths = [
+          "/var/lib/bookorbit"
+          cfg.booksDir
+        ];
+        exclude = [
+          "/var/lib/bookorbit/tmp"
+          "/var/lib/bookorbit/upload-sessions"
+        ];
+        postgresql.databases = [
+          "bookorbit"
+        ];
+      };
+
+      services.bookorbit = {
+        enable = true;
+        createDatabaseLocally = true;
+        environment = {
+          HOST = "127.0.0.1";
+          PORT = cfg.port;
+          APP_URL = "https://${cfg.domain}";
+          TRUST_PROXY = lib.concatStringsSep "," config.polaris.trustedNetworks;
+          LIBRARY_BROWSE_ROOT = cfg.booksDir;
+          DISABLE_LOCAL_AUTH = "true";
+        };
+        environmentFile = config.security.nix-secrets.templates."bookorbit.env".path;
+      };
+
+      systemd.tmpfiles.rules = [
+        "d ${cfg.booksDir} 0750 ${config.services.bookorbit.user} ${config.services.bookorbit.group} -"
+      ];
+
+      systemd.services.bookorbit-sso-provision = {
+        description = "BookOrbit SSO provisioning";
+        after = [ "bookorbit-migrate.service" ];
+        requires = [ "bookorbit-migrate.service" ];
+        wantedBy = [ "multi-user.target" ];
+        path = [ config.services.postgresql.package ];
+        serviceConfig = {
+          Type = "oneshot";
+          RemainAfterExit = true;
+          User = config.services.bookorbit.user;
+          Group = config.services.bookorbit.group;
+          LoadCredential = [
+            "clientSecret:${config.security.nix-secrets.secrets."bookorbit/clientSecret".path}"
+          ];
+        };
+        script = ''
+          BOOKORBIT_CLIENT_SECRET="$(cat "$CREDENTIALS_DIRECTORY/clientSecret")"
+          export BOOKORBIT_CLIENT_SECRET
+          psql "${config.services.bookorbit.environment.DATABASE_URL}" -v ON_ERROR_STOP=1 --single-transaction \
+            --set=slug=${lib.escapeShellArg cfg.sso.slug} \
+            --set=display_name=${lib.escapeShellArg cfg.sso.displayName} \
+            --set=issuer_uri=${lib.escapeShellArg idp.oidc_issuer_uri} \
+            --set=client_id=${lib.escapeShellArg cfg.client_id} \
+            --set=scopes=${lib.escapeShellArg "openid profile email groups"} \
+            --set=claim_mapping=${
+              lib.escapeShellArg (
+                builtins.toJSON {
+                  username = "preferred_username";
+                  name = "name";
+                  email = "email";
+                  groups = cfg.sso.permissionsClaim;
+                }
+              )
+            } \
+            --set=auto_provision=${
+              lib.escapeShellArg (
+                builtins.toJSON {
+                  enabled = true;
+                  allowLocalLinking = true;
+                  defaultPermissionNames = [ ];
+                }
+              )
+            } \
+            --set=permissions=${lib.escapeShellArg (builtins.toJSON (lib.unique (lib.concatLists (lib.attrValues cfg.sso.permissions))))} \
+            --set=dummy_username=dummy-user \
+            --set=dummy_name=${lib.escapeShellArg "dummy user, do not delete"} \
+            --set=password_hash="\$2b\$12\$$(tr -dc 'A-Za-z0-9./' < /dev/urandom | head -c 53)" \
+            --set=subject="dummy:$(tr -dc 'a-f0-9' < /dev/urandom | head -c 32)" \
+            -f ${provisionSql}
         '';
       };
-    };
-  };
+
+      systemd.services.bookorbit = {
+        after = [ "bookorbit-sso-provision.service" ];
+        wants = [ "bookorbit-sso-provision.service" ];
+      };
+
+      security.nix-secrets.secrets = {
+        "bookorbit/clientSecret" = { };
+        "bookorbit/jwt_secret" = { };
+        "bookorbit/podcast_encryption_key" = { };
+        "bookorbit/book_request_encryption_key" = { };
+        "bookorbit/setup_bootstrap_token" = { };
+      };
+      security.nix-secrets.templates."bookorbit.env" = {
+        mode = "0400";
+        content = ''
+          JWT_SECRET=${config.security.nix-secrets.secrets."bookorbit/jwt_secret".templateKey}
+          PODCAST_ENCRYPTION_KEY=${
+            config.security.nix-secrets.secrets."bookorbit/podcast_encryption_key".templateKey
+          }
+          BOOK_REQUEST_ENCRYPTION_KEY=${
+            config.security.nix-secrets.secrets."bookorbit/book_request_encryption_key".templateKey
+          }
+          SETUP_BOOTSTRAP_TOKEN=${
+            config.security.nix-secrets.secrets."bookorbit/setup_bootstrap_token".templateKey
+          }
+        '';
+      };
+    })
+  ];
 }

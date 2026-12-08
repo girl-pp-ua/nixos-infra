@@ -6,7 +6,7 @@ in
 {
   options.polaris.services.nextcloud.app.whiteboard = {
     enable = lib.mkEnableOption "nextcloud whiteboard app" // {
-      default = cfg-nextcloud.enable;
+      default = cfg-nextcloud.enabled-here;
     };
     port = lib.mkOption {
       type = lib.types.int;
@@ -48,7 +48,9 @@ in
 
     security.nix-secrets.secrets."nextcloud/whiteboard/jwt_secret_key" = { };
     security.nix-secrets.templates."nextcloud_whiteboard_secretFile" = {
-      content = "JWT_SECRET_KEY = ${config.security.nix-secrets.secrets."nextcloud/whiteboard/jwt_secret_key".templateKey}";
+      content = "JWT_SECRET_KEY = ${
+        config.security.nix-secrets.secrets."nextcloud/whiteboard/jwt_secret_key".templateKey
+      }";
     };
   };
 }

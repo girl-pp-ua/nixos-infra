@@ -9,7 +9,6 @@
     ./modules/gpu.nix
     ./modules/tpm2.nix
     ./modules/wifi.nix
-    ./services.nix
   ];
 
   system.stateVersion = "24.11";

@@ -1,4 +1,5 @@
 {
+  libx,
   config,
   pkgs,
   lib,
@@ -22,8 +23,7 @@ let
   '';
 in
 {
-  options.polaris.services.attic = {
-    enable = lib.mkEnableOption "attic binary cache server";
+  options.polaris.services.attic = libx.placement lib config cfg // {
     port = lib.mkOption {
       type = lib.types.port;
       default = 16111;
@@ -92,6 +92,17 @@ in
     }
 
     (lib.mkIf cfg.enable {
+      polaris.services.caddy.sites.attic = {
+        inherit (cfg) on edge;
+        inherit (cfg) domain intraDomain;
+        originConfig = ''
+          import norobot
+          reverse_proxy localhost:${toString cfg.port}
+        '';
+      };
+    })
+
+    (lib.mkIf cfg.enabled-here {
       services.atticd = {
         enable = true;
         environmentFile = config.security.nix-secrets.templates."atticd.env".path;
@@ -201,21 +212,6 @@ in
           config.security.nix-secrets.secrets."attic/token_rs256_secret".templateKey
         }
       '';
-
-      services.caddy.virtualHosts = {
-        "${cfg.domain}" = {
-          extraConfig = ''
-            import norobot
-            reverse_proxy localhost:${toString cfg.port}
-          '';
-        };
-        "http://${cfg.intraDomain}" = {
-          listenAddresses = config.polaris.services.caddy.internalListenAddresses;
-          extraConfig = ''
-            reverse_proxy localhost:${toString cfg.port}
-          '';
-        };
-      };
     })
   ];
 }

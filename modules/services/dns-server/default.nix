@@ -6,6 +6,25 @@
 }:
 let
   cfg = config.polaris.services.dns-server;
+
+  # "a.b.lunya.cc" -> [ "lunya.cc" "subdomains" "b" "subdomains" "a" ]
+  zoneOf = fqdn: lib.findFirst (zone: lib.hasSuffix ".${zone}" fqdn) null (lib.attrNames cfg.zones);
+  cnamePaths = lib.mapAttrs (
+    fqdn: _:
+    let
+      zone = zoneOf fqdn;
+      labels = lib.reverseList (lib.splitString "." (lib.removeSuffix ".${zone}" fqdn));
+    in
+    [ zone ]
+    ++ lib.concatMap (label: [
+      "subdomains"
+      label
+    ]) labels
+  ) (lib.filterAttrs (fqdn: _: zoneOf fqdn != null) cfg.cnames);
+  allZones = lib.foldl' (
+    zones: fqdn:
+    lib.recursiveUpdate zones (lib.setAttrByPath cnamePaths.${fqdn} { CNAME = [ cfg.cnames.${fqdn} ]; })
+  ) cfg.zones (lib.attrNames cnamePaths);
 in
 {
   imports = [
@@ -24,9 +43,26 @@ in
       type = lib.types.attrsOf lib.types.attrs;
       default = { };
     };
+    cnames = lib.mkOption {
+      type = with lib.types; attrsOf str;
+      default = { };
+      example = {
+        "paperless.lunya.cc" = "astra.lunya.cc.";
+      };
+      description = "CNAMEs merged into whichever zone the name falls under, names outside our zones are ignored.";
+    };
   };
 
   config = lib.mkIf cfg.enable {
+    assertions = lib.mapAttrsToList (fqdn: path: {
+      assertion = lib.all (record: !lib.hasAttrByPath (path ++ [ record ]) cfg.zones) [
+        "CNAME"
+        "A"
+        "AAAA"
+      ];
+      message = "dns-server: ${fqdn} is generated from `cnames`, drop it from the zone file";
+    }) cnamePaths;
+
     # TODO switch to coredns
     # services.coredns = {
     #   enable = true;
@@ -48,9 +84,9 @@ in
         server:
           refuse-any: yes
       '';
-      zones = lib.mapAttrs (name: cfg: {
-        data = inputs.dns.lib.toString name cfg;
-      }) cfg.zones;
+      zones = lib.mapAttrs (name: zone: {
+        data = inputs.dns.lib.toString name zone;
+      }) allZones;
     };
     networking.firewall = {
       allowedTCPPorts = [ 53 ];

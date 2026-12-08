@@ -6,7 +6,7 @@ in
 {
   options.polaris.services.nextcloud.app.richdocuments = {
     enable = lib.mkEnableOption "collabora office app" // {
-      default = cfg-nextcloud.enable;
+      default = cfg-nextcloud.enabled-here;
     };
     port = lib.mkOption {
       type = lib.types.int;

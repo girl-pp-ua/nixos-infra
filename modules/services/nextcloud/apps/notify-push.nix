@@ -6,7 +6,7 @@ in
 {
   options.polaris.services.nextcloud.app.notify-push = {
     enable = lib.mkEnableOption "nextcloud notify-push app" // {
-      default = cfg-nextcloud.enable;
+      default = cfg-nextcloud.enabled-here;
     };
   };
 

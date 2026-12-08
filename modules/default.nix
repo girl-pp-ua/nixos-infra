@@ -5,5 +5,6 @@
     ./services
     ./backup2
     ./facts.nix
+    ../services.nix
   ];
 }

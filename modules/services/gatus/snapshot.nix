@@ -8,8 +8,9 @@
 let
   cfg = config.polaris.services.gatus.snapshot;
   inherit (config.networking) hostName;
-  source = config.polaris.hosts.${cfg.source}.internal;
-  instances = inputs.self.nixosConfigurations.${cfg.source}.config.services.gatus.instances;
+  source = config.polaris.hosts.${config.polaris.services.gatus.on}.internal;
+  instances =
+    inputs.self.nixosConfigurations.${config.polaris.services.gatus.on}.config.services.gatus.instances;
 
   nodeModules = pkgs.importNpmLock.buildNodeModules {
     npmRoot = ./snapshot;
@@ -18,14 +19,9 @@ let
 in
 {
   options.polaris.services.gatus.snapshot = {
-    source = lib.mkOption {
-      type = lib.types.str;
-      default = "oci1";
-      description = "Host running gatus";
-    };
     renderer = lib.mkOption {
-      type = lib.types.str;
-      default = "amoeba";
+      type = with lib.types; nullOr str;
+      default = null;
       description = "Host rendering the snapshots";
     };
     port = lib.mkOption {
@@ -36,7 +32,7 @@ in
   };
 
   config = lib.mkMerge [
-    (lib.mkIf (hostName == cfg.source) {
+    (lib.mkIf (hostName == config.polaris.services.gatus.on) {
       networking.firewall.interfaces.${config.services.tailscale.interfaceName}.allowedTCPPorts =
         lib.mapAttrsToList (_: instance: instance.port)
           instances;

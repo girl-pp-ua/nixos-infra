@@ -1,4 +1,5 @@
 {
+  libx,
   config,
   pkgs,
   lib,
@@ -12,8 +13,7 @@ let
   metadata_snapshots_dir = "${root_dir}/snapshots";
 in
 {
-  options.polaris.services.garage = {
-    enable = lib.mkEnableOption "garage object storage server";
+  options.polaris.services.garage = libx.placement lib config cfg // {
     intraDomain = lib.mkOption {
       type = lib.types.str;
       default = "garage.polaris";
@@ -32,7 +32,7 @@ in
       default = 3902;
     };
   };
-  config = lib.mkIf cfg.enable {
+  config = lib.mkIf cfg.enabled-here {
     services.garage = {
       enable = true;
       package = pkgs.garage_2;

@@ -39,7 +39,7 @@ let
     GRANT SELECT (id, name, is_public, store_dir, priority, upstream_cache_key_names, created_at, deleted_at, retention_period) ON cache TO grafana;
   '';
 
-  hasAttic = config.polaris.services.attic.enable;
+  hasAttic = config.polaris.services.attic.enabled-here;
 
   grafana-postgresql-datasource = pkgs.grafanaPlugins.grafanaPlugin {
     pname = "grafana-postgresql-datasource";
@@ -194,8 +194,7 @@ let
   tokenJobs = lib.filterAttrs (_: ts: (lib.head ts).bearerTokenSecret != null) targets;
 in
 {
-  options.polaris.services.monitoring.server = {
-    enable = lib.mkEnableOption "monitoring server";
+  options.polaris.services.monitoring.server = libx.placement lib config cfg // {
     port = lib.mkOption {
       type = lib.types.port;
       default = 16120;
@@ -226,212 +225,225 @@ in
     };
   };
 
-  config = lib.mkIf cfg.enable {
-    services.victoriametrics = {
-      enable = true;
-      listenAddress = "127.0.0.1:${toString cfg.victoriametricsPort}";
-      retentionPeriod = "90d";
-      extraOptions = [ "-selfScrapeInterval=60s" ];
-      prometheusConfig = {
-        global.scrape_interval = "60s";
-        scrape_configs =
-          lib.mapAttrsToList (
-            job: ts:
-            {
-              job_name = job;
-              metrics_path = (lib.head ts).path;
-              static_configs = map (t: {
-                targets = [ "${hosts.${t.host}.internal.fqdn}:${toString t.port}" ];
-                labels.instance = t.host;
-              }) ts;
-            }
-            // lib.optionalAttrs (tokenJobs ? ${job}) {
-              bearer_token_file = "/run/credentials/victoriametrics.service/${job}";
-            }
-          ) targets
-          ++ [
-            {
-              job_name = "victorialogs";
-              static_configs = [ { targets = [ "127.0.0.1:${toString cfg.victorialogsPort}" ]; } ];
-            }
-            {
-              job_name = "grafana";
-              static_configs = [ { targets = [ "127.0.0.1:${toString cfg.port}" ]; } ];
-            }
-          ];
+  config = lib.mkMerge [
+    (lib.mkIf cfg.enable {
+      polaris.services.caddy.sites.grafana = {
+        inherit (cfg) on edge;
+        inherit (cfg) domain intraDomain;
+        intraRedirect = true;
+        originConfig = ''
+          import encode
+          import norobot
+          respond /metrics 404
+          reverse_proxy 127.0.0.1:${toString cfg.port}
+        '';
       };
-    };
-
-    systemd.services.victoriametrics.serviceConfig.LoadCredential = lib.mapAttrsToList (
-      job: ts: "${job}:${config.security.nix-secrets.secrets.${(lib.head ts).bearerTokenSecret}.path}"
-    ) tokenJobs;
-
-    services.victorialogs = {
-      enable = true;
-      listenAddress = "127.0.0.1:${toString cfg.victorialogsPort}";
-      extraOptions = [
-        "-retentionPeriod=30d"
-        "-retention.maxDiskSpaceUsageBytes=10GiB"
-      ];
-    };
-
-    services.grafana = {
-      enable = true;
-      declarativePlugins =
-        with pkgs.grafanaPlugins;
-        [
-          prometheus
-          victoriametrics-logs-datasource
-          grafana-metricsdrilldown-app
-        ]
-        ++ lib.optional hasAttic grafana-postgresql-datasource;
-      settings = {
-        server = {
-          http_addr = "127.0.0.1";
-          http_port = cfg.port;
-          inherit (cfg) domain;
-          root_url = "https://${cfg.domain}/";
-          enable_gzip = true;
-        };
-        log.level = "warn";
-        database = {
-          type = "postgres";
-          host = "/run/postgresql";
-          name = "grafana";
-          user = "grafana";
-        };
-        security = {
-          secret_key = "$__file{${config.security.nix-secrets.secrets."grafana/secret_key".path}}";
-          cookie_secure = true;
-          disable_gravatar = true;
-          disable_initial_admin_creation = true;
-        };
-        analytics = {
-          reporting_enabled = false;
-          check_for_updates = false;
-          check_for_plugin_updates = false;
-          feedback_links_enabled = false;
-        };
-        dashboards = {
-          default_home_dashboard_path = "${dashboards}/Hosts/node-exporter-full.json";
-          min_refresh_interval = "1m";
-        };
-        snapshots.external_enabled = false;
-        public_dashboards.enabled = false;
-        plugins = {
-          preinstall_disabled = true;
-          plugin_admin_enabled = false; # plugins are declarative
-        };
-        # cloud upsells and other bs
-        cloud_migration.enabled = false;
-        news.news_feed_enabled = false;
-        help.enabled = false;
-        feature_toggles = {
-          feedbackButton = false;
-          grafanaAdvisor = false;
-          grafanaAssistantInProfilesDrilldown = false;
-        };
-        auth = {
-          disable_login_form = true;
-          oauth_auto_login = true;
-        };
-        "auth.basic".enabled = false;
-        "auth.generic_oauth" = {
-          enabled = true;
-          name = "Kanidm";
-          inherit (cfg) client_id;
-          client_secret = "$__file{${config.security.nix-secrets.secrets."grafana/clientSecret".path}}";
-          scopes = "openid profile email groups";
-          auth_url = idp.user_auth;
-          token_url = idp.token_endpoint;
-          api_url = idp.oidc_user_info;
-          use_pkce = true;
-          use_refresh_token = true;
-          allow_sign_up = true;
-          login_attribute_path = "preferred_username";
-          role_attribute_path = "contains(grafana_role[*], 'GrafanaAdmin') && 'GrafanaAdmin' || contains(grafana_role[*], 'Editor') && 'Editor' || 'Viewer'";
-          role_attribute_strict = true;
-          allow_assign_grafana_admin = true;
-        };
-      };
-      provision = {
+    })
+    (lib.mkIf cfg.enabled-here {
+      services.victoriametrics = {
         enable = true;
-        datasources.settings.datasources = [
-          {
-            name = "VictoriaMetrics";
-            uid = "victoriametrics";
-            type = "prometheus";
-            url = "http://127.0.0.1:${toString cfg.victoriametricsPort}";
-            isDefault = true;
-            jsonData.timeInterval = "60s";
-          }
-          {
-            name = "VictoriaLogs";
-            uid = "victorialogs";
-            type = "victoriametrics-logs-datasource";
-            url = "http://127.0.0.1:${toString cfg.victorialogsPort}";
-          }
-        ]
-        ++ lib.optional hasAttic {
-          name = "Attic";
-          uid = "attic";
-          type = "grafana-postgresql-datasource";
-          # peer auth over the socket, as the grafana role
-          url = "/run/postgresql";
-          user = "grafana";
-          jsonData = {
-            database = "atticd";
-            sslmode = "disable";
+        listenAddress = "127.0.0.1:${toString cfg.victoriametricsPort}";
+        retentionPeriod = "90d";
+        extraOptions = [ "-selfScrapeInterval=60s" ];
+        prometheusConfig = {
+          global.scrape_interval = "60s";
+          scrape_configs =
+            lib.mapAttrsToList (
+              job: ts:
+              {
+                job_name = job;
+                metrics_path = (lib.head ts).path;
+                static_configs = map (t: {
+                  targets = [ "${hosts.${t.host}.internal.fqdn}:${toString t.port}" ];
+                  labels.instance = t.host;
+                }) ts;
+              }
+              // lib.optionalAttrs (tokenJobs ? ${job}) {
+                bearer_token_file = "/run/credentials/victoriametrics.service/${job}";
+              }
+            ) targets
+            ++ [
+              {
+                job_name = "victorialogs";
+                static_configs = [ { targets = [ "127.0.0.1:${toString cfg.victorialogsPort}" ]; } ];
+              }
+              {
+                job_name = "grafana";
+                static_configs = [ { targets = [ "127.0.0.1:${toString cfg.port}" ]; } ];
+              }
+            ];
+        };
+      };
+
+      systemd.services.victoriametrics.serviceConfig.LoadCredential = lib.mapAttrsToList (
+        job: ts: "${job}:${config.security.nix-secrets.secrets.${(lib.head ts).bearerTokenSecret}.path}"
+      ) tokenJobs;
+
+      services.victorialogs = {
+        enable = true;
+        listenAddress = "127.0.0.1:${toString cfg.victorialogsPort}";
+        extraOptions = [
+          "-retentionPeriod=30d"
+          "-retention.maxDiskSpaceUsageBytes=10GiB"
+        ];
+      };
+
+      services.grafana = {
+        enable = true;
+        declarativePlugins =
+          with pkgs.grafanaPlugins;
+          [
+            prometheus
+            victoriametrics-logs-datasource
+            grafana-metricsdrilldown-app
+          ]
+          ++ lib.optional hasAttic grafana-postgresql-datasource;
+        settings = {
+          server = {
+            http_addr = "127.0.0.1";
+            http_port = cfg.port;
+            inherit (cfg) domain;
+            root_url = "https://${cfg.domain}/";
+            enable_gzip = true;
+          };
+          log.level = "warn";
+          database = {
+            type = "postgres";
+            host = "/run/postgresql";
+            name = "grafana";
+            user = "grafana";
+          };
+          security = {
+            secret_key = "$__file{${config.security.nix-secrets.secrets."grafana/secret_key".path}}";
+            cookie_secure = true;
+            disable_gravatar = true;
+            disable_initial_admin_creation = true;
+          };
+          analytics = {
+            reporting_enabled = false;
+            check_for_updates = false;
+            check_for_plugin_updates = false;
+            feedback_links_enabled = false;
+          };
+          dashboards = {
+            default_home_dashboard_path = "${dashboards}/Hosts/node-exporter-full.json";
+            min_refresh_interval = "1m";
+          };
+          snapshots.external_enabled = false;
+          public_dashboards.enabled = false;
+          plugins = {
+            preinstall_disabled = true;
+            plugin_admin_enabled = false; # plugins are declarative
+          };
+          # cloud upsells and other bs
+          cloud_migration.enabled = false;
+          news.news_feed_enabled = false;
+          help.enabled = false;
+          feature_toggles = {
+            feedbackButton = false;
+            grafanaAdvisor = false;
+            grafanaAssistantInProfilesDrilldown = false;
+          };
+          auth = {
+            disable_login_form = true;
+            oauth_auto_login = true;
+          };
+          "auth.basic".enabled = false;
+          "auth.generic_oauth" = {
+            enabled = true;
+            name = "Kanidm";
+            inherit (cfg) client_id;
+            client_secret = "$__file{${config.security.nix-secrets.secrets."grafana/clientSecret".path}}";
+            scopes = "openid profile email groups";
+            auth_url = idp.user_auth;
+            token_url = idp.token_endpoint;
+            api_url = idp.oidc_user_info;
+            use_pkce = true;
+            use_refresh_token = true;
+            allow_sign_up = true;
+            login_attribute_path = "preferred_username";
+            role_attribute_path = "contains(grafana_role[*], 'GrafanaAdmin') && 'GrafanaAdmin' || contains(grafana_role[*], 'Editor') && 'Editor' || 'Viewer'";
+            role_attribute_strict = true;
+            allow_assign_grafana_admin = true;
           };
         };
-        dashboards.settings.providers = [
-          {
-            name = "polaris";
-            options = {
-              path = dashboards;
-              foldersFromFilesStructure = true;
+        provision = {
+          enable = true;
+          datasources.settings.datasources = [
+            {
+              name = "VictoriaMetrics";
+              uid = "victoriametrics";
+              type = "prometheus";
+              url = "http://127.0.0.1:${toString cfg.victoriametricsPort}";
+              isDefault = true;
+              jsonData.timeInterval = "60s";
+            }
+            {
+              name = "VictoriaLogs";
+              uid = "victorialogs";
+              type = "victoriametrics-logs-datasource";
+              url = "http://127.0.0.1:${toString cfg.victorialogsPort}";
+            }
+          ]
+          ++ lib.optional hasAttic {
+            name = "Attic";
+            uid = "attic";
+            type = "grafana-postgresql-datasource";
+            # peer auth over the socket, as the grafana role
+            url = "/run/postgresql";
+            user = "grafana";
+            jsonData = {
+              database = "atticd";
+              sslmode = "disable";
             };
+          };
+          dashboards.settings.providers = [
+            {
+              name = "polaris";
+              options = {
+                path = dashboards;
+                foldersFromFilesStructure = true;
+              };
+            }
+          ];
+        };
+      };
+
+      polaris.backup2.postgresql.databases = [
+        "grafana"
+      ];
+
+      # after atticd-provision, which runs attic's migrations
+      systemd.services.grafana-attic-grants = lib.mkIf hasAttic {
+        description = "Read-only access to atticd for grafana";
+        requires = [ "atticd-provision.service" ];
+        after = [ "atticd-provision.service" ];
+        wantedBy = [ "multi-user.target" ];
+        serviceConfig = {
+          Type = "oneshot";
+          RemainAfterExit = true;
+          User = "postgres";
+        };
+        script = "${config.services.postgresql.package}/bin/psql -d atticd -v ON_ERROR_STOP=1 -f ${atticGrantsSql}";
+      };
+
+      services.postgresql = {
+        enable = true;
+        ensureDatabases = [ "grafana" ];
+        ensureUsers = [
+          {
+            name = "grafana";
+            ensureDBOwnership = true;
           }
         ];
       };
-    };
 
-    polaris.backup2.postgresql.databases = [
-      "grafana"
-    ];
-
-    # after atticd-provision, which runs attic's migrations
-    systemd.services.grafana-attic-grants = lib.mkIf hasAttic {
-      description = "Read-only access to atticd for grafana";
-      requires = [ "atticd-provision.service" ];
-      after = [ "atticd-provision.service" ];
-      wantedBy = [ "multi-user.target" ];
-      serviceConfig = {
-        Type = "oneshot";
-        RemainAfterExit = true;
-        User = "postgres";
-      };
-      script = "${config.services.postgresql.package}/bin/psql -d atticd -v ON_ERROR_STOP=1 -f ${atticGrantsSql}";
-    };
-
-    services.postgresql = {
-      enable = true;
-      ensureDatabases = [ "grafana" ];
-      ensureUsers = [
-        {
-          name = "grafana";
-          ensureDBOwnership = true;
-        }
+      # log ingest for the agents
+      networking.firewall.interfaces.${config.services.tailscale.interfaceName}.allowedTCPPorts = [
+        cfg.ingestPort
       ];
-    };
 
-    # log ingest for the agents
-    networking.firewall.interfaces.${config.services.tailscale.interfaceName}.allowedTCPPorts = [
-      cfg.ingestPort
-    ];
-
-    services.caddy.virtualHosts = {
-      "http://:${toString cfg.ingestPort}" = {
+      services.caddy.virtualHosts."http://:${toString cfg.ingestPort}" = {
         listenAddresses = config.polaris.services.caddy.internalListenAddresses;
         extraConfig = ''
           handle /insert/* {
@@ -440,32 +452,20 @@ in
           respond 403
         '';
       };
-      ${cfg.domain}.extraConfig = ''
-        import encode
-        import norobot
-        respond /metrics 404
-        reverse_proxy 127.0.0.1:${toString cfg.port}
-      '';
-      "http://${cfg.intraDomain}" = {
-        listenAddresses = config.polaris.services.caddy.internalListenAddresses;
-        extraConfig = ''
-          redir https://${cfg.domain}{uri} temporary
-        '';
-      };
-    };
 
-    security.nix-secrets.secrets =
-      let
-        grafanaSecret = {
-          mode = "0400";
-          owner = "grafana";
-          group = "grafana";
-        };
-      in
-      {
-        "grafana/secret_key" = grafanaSecret;
-        "grafana/clientSecret" = grafanaSecret;
-      }
-      // lib.mapAttrs' (_: ts: lib.nameValuePair (lib.head ts).bearerTokenSecret { }) tokenJobs;
-  };
+      security.nix-secrets.secrets =
+        let
+          grafanaSecret = {
+            mode = "0400";
+            owner = "grafana";
+            group = "grafana";
+          };
+        in
+        {
+          "grafana/secret_key" = grafanaSecret;
+          "grafana/clientSecret" = grafanaSecret;
+        }
+        // lib.mapAttrs' (_: ts: lib.nameValuePair (lib.head ts).bearerTokenSecret { }) tokenJobs;
+    })
+  ];
 }

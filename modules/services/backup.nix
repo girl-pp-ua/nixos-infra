@@ -1,10 +1,14 @@
-{ config, lib, ... }:
+{
+  libx,
+  config,
+  lib,
+  ...
+}:
 let
   cfg = config.polaris.services.backup;
 in
 {
-  options.polaris.services.backup = {
-    enable = lib.mkEnableOption "backup";
+  options.polaris.services.backup = libx.placement lib config cfg // {
     repo = lib.mkOption {
       type = lib.types.str;
       default = "";
@@ -22,7 +26,7 @@ in
     };
   };
 
-  config = lib.mkIf cfg.enable {
+  config = lib.mkIf cfg.enabled-here {
     services.borgbackup.jobs = {
       daily = {
         startAt = "daily";

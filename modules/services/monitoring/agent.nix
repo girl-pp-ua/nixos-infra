@@ -15,7 +15,8 @@ in
     };
     collector = lib.mkOption {
       type = lib.types.str;
-      default = "amoeba";
+      internal = true;
+      default = config.polaris.services.monitoring.server.on;
     };
     ingestHost = lib.mkOption {
       type = lib.types.str;

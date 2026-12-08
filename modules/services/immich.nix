@@ -47,8 +47,7 @@ let
     '';
 in
 {
-  options.polaris.services.immich = {
-    enable = lib.mkEnableOption "immich";
+  options.polaris.services.immich = libx.placement lib config cfg // {
     port = lib.mkOption {
       type = lib.types.int;
       default = 2283;
@@ -77,129 +76,136 @@ in
     };
   };
 
-  config = lib.mkIf cfg.enable {
-    polaris.services.pomerium = {
-      enable = true;
-      routes.immich-admin = {
-        inherit (cfg) domain;
-        to = "http://localhost:${toString config.services.immich.port}";
-        group = "immich_admin";
+  config = lib.mkMerge [
+    (lib.mkIf cfg.enable {
+      polaris.services.caddy.sites.immich = {
+        inherit (cfg) on edge;
+        inherit (cfg) domain intraDomain;
+        redirectFrom = [ "photos.girl.pp.ua" ];
+        edgeConfig = ''
+          import encode
+          import norobot
+        '';
+        originConfig = ''
+          import encode
+
+          import pomerium_handle
+
+          @admin {
+            path /admin /admin/*
+            path /api/admin/*
+            path /api/system-config /api/system-config/*
+            path /api/system-metadata /api/system-metadata/*
+            path /api/jobs /api/jobs/* /api/queues /api/queues/*
+            path /api/libraries /api/libraries/*
+            path /api/server/statistics /api/server/license
+            not path /api/admin/maintenance/status /api/admin/maintenance/login
+          }
+          handle @admin {
+            import pomerium_secure_external
+            reverse_proxy http://localhost:${toString config.services.immich.port}
+          }
+
+          reverse_proxy http://localhost:${toString config.services.immich.port}
+        '';
       };
-    };
-
-    polaris.backup2 = {
-      paths = [ config.services.immich.mediaLocation ];
-      # (regenerated from the originals)
-      exclude = [
-        "${config.services.immich.mediaLocation}/thumbs"
-        "${config.services.immich.mediaLocation}/encoded-video"
-      ];
-      postgresql.databases = [ config.services.immich.database.name ];
-    };
-
-    services.immich = {
-      enable = true;
-      host = "localhost";
-      inherit (cfg) port;
-      accelerationDevices = [
-        "/dev/dri/renderD128"
-        "/dev/dri/card1"
-      ];
-      environment = {
-        IMMICH_ALLOW_SETUP = "false";
-        IMMICH_CONFIG_FILE = config.security.nix-secrets.templates."immich.json".path;
-        IMMICH_TELEMETRY_INCLUDE = "all";
-        IMMICH_API_METRICS_PORT = toString cfg.metrics.apiPort;
-        IMMICH_MICROSERVICES_METRICS_PORT = toString cfg.metrics.microservicesPort;
-        XDG_CACHE_HOME = "/var/cache/immich"; # (for mesa shader cache)
-      };
-      machine-learning.environment = {
-        # keep models loaded
-        MACHINE_LEARNING_MODEL_TTL = "0";
-        MACHINE_LEARNING_PRELOAD__CLIP__TEXTUAL = "ViT-B-32__openai";
-      };
-    };
-    polaris.services.monitoring.exports = {
-      immich-api.port = cfg.metrics.apiPort;
-      immich-microservices.port = cfg.metrics.microservicesPort;
-    };
-
-    systemd.services.immich-server.serviceConfig = {
-      CacheDirectory = "immich";
-      BindReadOnlyPaths = [ "${indexHtmlPatched}:${indexHtml}" ];
-    };
-
-    users.users.${config.services.immich.user}.extraGroups = [
-      "video"
-      "render"
-    ];
-
-    security.nix-secrets.secrets."immich/clientSecret" = { };
-    security.nix-secrets.templates."immich.json" = {
-      mode = "0400";
-      owner = config.services.immich.user;
-      group = config.services.immich.group;
-      content = builtins.toJSON {
-        server.externalDomain = "https://${cfg.domain}";
-        newVersionCheck.enabled = false;
-        passwordLogin.enabled = false;
-        oauth = {
-          enabled = true;
-          autoLaunch = true;
-          issuerUrl = idp.oidc_discovery;
-          accountManagementUrl = "https://${config.polaris.services.kanidm.domain}/ui/profile";
-          clientId = "immich";
-          clientSecret = config.security.nix-secrets.secrets."immich/clientSecret".templateKey;
-          signingAlgorithm = "ES256";
-          # profileSigningAlgorithm = "ES256";
+    })
+    (lib.mkIf cfg.enabled-here {
+      polaris.services.pomerium = {
+        enable = true;
+        routes.immich-admin = {
+          inherit (cfg) domain;
+          to = "http://localhost:${toString config.services.immich.port}";
+          group = "immich_admin";
         };
-        ffmpeg = {
-          accel = "vaapi";
-          # hw decode tonemaps hdr via hwmap=derive_device=opencl isn't supported on amd (rocm)
-          accelDecode = false;
-          realtime = {
+      };
+
+      polaris.backup2 = {
+        paths = [ config.services.immich.mediaLocation ];
+        # (regenerated from the originals)
+        exclude = [
+          "${config.services.immich.mediaLocation}/thumbs"
+          "${config.services.immich.mediaLocation}/encoded-video"
+        ];
+        postgresql.databases = [ config.services.immich.database.name ];
+      };
+
+      services.immich = {
+        enable = true;
+        host = "localhost";
+        inherit (cfg) port;
+        accelerationDevices = [
+          "/dev/dri/renderD128"
+          "/dev/dri/card1"
+        ];
+        environment = {
+          IMMICH_ALLOW_SETUP = "false";
+          IMMICH_CONFIG_FILE = config.security.nix-secrets.templates."immich.json".path;
+          IMMICH_TELEMETRY_INCLUDE = "all";
+          IMMICH_API_METRICS_PORT = toString cfg.metrics.apiPort;
+          IMMICH_MICROSERVICES_METRICS_PORT = toString cfg.metrics.microservicesPort;
+          XDG_CACHE_HOME = "/var/cache/immich"; # (for mesa shader cache)
+        };
+        machine-learning.environment = {
+          # keep models loaded
+          MACHINE_LEARNING_MODEL_TTL = "0";
+          MACHINE_LEARNING_PRELOAD__CLIP__TEXTUAL = "ViT-B-32__openai";
+        };
+      };
+      polaris.services.monitoring.exports = {
+        immich-api.port = cfg.metrics.apiPort;
+        immich-microservices.port = cfg.metrics.microservicesPort;
+      };
+
+      systemd.services.immich-server.serviceConfig = {
+        CacheDirectory = "immich";
+        BindReadOnlyPaths = [ "${indexHtmlPatched}:${indexHtml}" ];
+      };
+
+      users.users.${config.services.immich.user}.extraGroups = [
+        "video"
+        "render"
+      ];
+
+      security.nix-secrets.secrets."immich/clientSecret" = { };
+      security.nix-secrets.templates."immich.json" = {
+        mode = "0400";
+        owner = config.services.immich.user;
+        group = config.services.immich.group;
+        content = builtins.toJSON {
+          server.externalDomain = "https://${cfg.domain}";
+          newVersionCheck.enabled = false;
+          passwordLogin.enabled = false;
+          oauth = {
             enabled = true;
-            resolutions = [
-              480
-              720
-              1080
-            ];
-            videoCodecs = [
-              "h264"
-              "hevc"
-            ];
+            autoLaunch = true;
+            issuerUrl = idp.oidc_discovery;
+            accountManagementUrl = "https://${config.polaris.services.kanidm.domain}/ui/profile";
+            clientId = "immich";
+            clientSecret = config.security.nix-secrets.secrets."immich/clientSecret".templateKey;
+            signingAlgorithm = "ES256";
+            # profileSigningAlgorithm = "ES256";
+          };
+          ffmpeg = {
+            accel = "vaapi";
+            # hw decode tonemaps hdr via hwmap=derive_device=opencl isn't supported on amd (rocm)
+            accelDecode = false;
+            realtime = {
+              enabled = true;
+              resolutions = [
+                480
+                720
+                1080
+              ];
+              videoCodecs = [
+                "h264"
+                "hevc"
+              ];
+            };
           };
         };
       };
-    };
 
-    services.caddy.virtualHosts."http://${cfg.intraDomain}" = {
-      listenAddresses = config.polaris.services.caddy.internalListenAddresses;
-      serverAliases = [
-        "http://${cfg.domain}"
-      ];
-      extraConfig = ''
-        import encode
-
-        import pomerium_handle
-
-        @admin {
-          path /admin /admin/*
-          path /api/admin/*
-          path /api/system-config /api/system-config/*
-          path /api/system-metadata /api/system-metadata/*
-          path /api/jobs /api/jobs/* /api/queues /api/queues/*
-          path /api/libraries /api/libraries/*
-          path /api/server/statistics /api/server/license
-          not path /api/admin/maintenance/status /api/admin/maintenance/login
-        }
-        handle @admin {
-          import pomerium_secure_external
-          reverse_proxy http://localhost:${toString config.services.immich.port}
-        }
-
-        reverse_proxy http://localhost:${toString config.services.immich.port}
-      '';
-    };
-  };
+    })
+  ];
 }

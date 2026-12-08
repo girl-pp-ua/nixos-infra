@@ -5,6 +5,7 @@
 {
   config,
   lib,
+  libx,
   inputs,
   ...
 }:
@@ -25,8 +26,7 @@ let
   };
 in
 {
-  options.polaris.services.legacy01 = {
-    enable = lib.mkEnableOption "legacy01 container";
+  options.polaris.services.legacy01 = libx.placement lib config cfg // {
     stateDir = lib.mkOption {
       type = lib.types.str;
       default = "/var/lib/${name}";
@@ -60,96 +60,104 @@ in
     };
   };
 
-  config = lib.mkIf cfg.enable {
-    boot.enableContainers = true;
+  config = lib.mkMerge [
+    (lib.mkIf cfg.enable {
+      polaris.services.caddy.sites.devlootbox-media = {
+        inherit (cfg) on edge;
+        domain = "media-cdn.devlootbox.on.lunya.cc";
+        dns = false; # fastly in front
+        originConfig = ''
+          import encode
+          import norobot
+          reverse_proxy ${cfg.localAddress}:${toString cfg.garage.s3WebPort} {
+            header_up Host "svc-media.web.garage"
+          }
+        '';
+      };
+    })
+    (lib.mkIf cfg.enabled-here {
+      boot.enableContainers = true;
 
-    containers.${name} = {
-      autoStart = true;
-      privateNetwork = true;
-      inherit (cfg) hostAddress localAddress;
+      containers.${name} = {
+        autoStart = true;
+        privateNetwork = true;
+        inherit (cfg) hostAddress localAddress;
 
-      bindMounts = {
-        "/var/lib/postgresql" = {
-          hostPath = "${stateDir}/postgresql";
-          isReadOnly = false;
+        bindMounts = {
+          "/var/lib/postgresql" = {
+            hostPath = "${stateDir}/postgresql";
+            isReadOnly = false;
+          };
+          "/data/garage" = {
+            hostPath = "${stateDir}/garage";
+            isReadOnly = false;
+          };
+          "/var/lib/devlootbox" = {
+            hostPath = "${stateDir}/devlootbox";
+            isReadOnly = false;
+          };
+          "/var/backup/postgresql" = {
+            hostPath = "${stateDir}/postgresql-dumps";
+            isReadOnly = false;
+          };
         };
-        "/data/garage" = {
-          hostPath = "${stateDir}/garage";
-          isReadOnly = false;
+
+        extraFlags = lib.mapAttrsToList (
+          id: secret: "--load-credential=${id}:${config.security.nix-secrets.secrets.${secret}.path}"
+        ) credentials;
+
+        specialArgs = {
+          inherit inputs;
+          legacy01 = cfg;
         };
-        "/var/lib/devlootbox" = {
-          hostPath = "${stateDir}/devlootbox";
-          isReadOnly = false;
-        };
-        "/var/backup/postgresql" = {
-          hostPath = "${stateDir}/postgresql-dumps";
-          isReadOnly = false;
-        };
+        config = ./container.nix;
       };
 
-      extraFlags = lib.mapAttrsToList (
-        id: secret: "--load-credential=${id}:${config.security.nix-secrets.secrets.${secret}.path}"
-      ) credentials;
-
-      specialArgs = {
-        inherit inputs;
-        legacy01 = cfg;
+      polaris.backup2 = {
+        paths = [
+          "${stateDir}/postgresql-dumps"
+          "${stateDir}/garage"
+          "${stateDir}/devlootbox"
+        ];
+        prepare = [
+          "systemctl --machine=${name} start postgresqlBackup.service"
+        ];
       };
-      config = ./container.nix;
-    };
 
-    polaris.backup2 = {
-      paths = [
-        "${stateDir}/postgresql-dumps"
-        "${stateDir}/garage"
-        "${stateDir}/devlootbox"
+      systemd.tmpfiles.rules = [
+        "d ${stateDir} 0700 root root -"
+        "d ${stateDir}/postgresql 0750 71 71 -" # postgres uid/gid are static (71)
+        "d ${stateDir}/postgresql-dumps 0700 71 71 -"
+        "d ${stateDir}/garage 0750 ${toString cfg.garage.uid} ${toString cfg.garage.uid} -"
+        "d ${stateDir}/devlootbox 0755 root root -" # chowned by systemd StateDirectory= in the container
       ];
-      prepare = [
-        "systemctl --machine=${name} start postgresqlBackup.service"
-      ];
-    };
 
-    systemd.tmpfiles.rules = [
-      "d ${stateDir} 0700 root root -"
-      "d ${stateDir}/postgresql 0750 71 71 -" # postgres uid/gid are static (71)
-      "d ${stateDir}/postgresql-dumps 0700 71 71 -"
-      "d ${stateDir}/garage 0750 ${toString cfg.garage.uid} ${toString cfg.garage.uid} -"
-      "d ${stateDir}/devlootbox 0755 root root -" # chowned by systemd StateDirectory= in the container
-    ];
+      # outbound internet for the container
+      networking.nat = {
+        enable = true;
+        internalInterfaces = [ "ve-${name}" ];
+        inherit (cfg) externalInterface;
+      };
 
-    # outbound internet for the container
-    networking.nat = {
-      enable = true;
-      internalInterfaces = [ "ve-${name}" ];
-      inherit (cfg) externalInterface;
-    };
+      security.nix-secrets.secrets = lib.genAttrs (builtins.attrValues credentials) (_: { });
+      systemd.services."container@${name}".restartTriggers = map (
+        secret: "${config.security.nix-secrets.storage}/${secret}.enc"
+      ) (builtins.attrValues credentials);
 
-    security.nix-secrets.secrets = lib.genAttrs (builtins.attrValues credentials) (_: { });
-    systemd.services."container@${name}".restartTriggers = map (
-      secret: "${config.security.nix-secrets.storage}/${secret}.enc"
-    ) (builtins.attrValues credentials);
-
-    services.caddy.virtualHosts."media-cdn.devlootbox.on.lunya.cc".extraConfig = ''
-      import encode
-      import norobot
-      reverse_proxy ${cfg.localAddress}:${toString cfg.garage.s3WebPort} {
-        header_up Host "svc-media.web.garage"
-      }
-    '';
-
-    # expose only garage metrics (not the rest of the admin api) for scraping
-    services.caddy.virtualHosts."http://:${toString cfg.garage.adminPort}" = {
-      listenAddresses = config.polaris.services.caddy.internalListenAddresses;
-      extraConfig = ''
-        handle /metrics {
-          reverse_proxy ${cfg.localAddress}:${toString cfg.garage.adminPort}
-        }
-        respond 404
-      '';
-    };
-    polaris.services.monitoring.exports.garage = {
-      port = cfg.garage.adminPort;
-      bearerTokenSecret = "garage/metrics_token";
-    };
-  };
+      # expose only garage metrics (not the rest of the admin api) for scraping
+      services.caddy.virtualHosts."http://:${toString cfg.garage.adminPort}" = {
+        listenAddresses = config.polaris.services.caddy.internalListenAddresses;
+        extraConfig = ''
+          handle /metrics {
+            reverse_proxy ${cfg.localAddress}:${toString cfg.garage.adminPort}
+          }
+          respond 404
+        '';
+      };
+      polaris.services.monitoring.exports.garage = {
+        port = cfg.garage.adminPort;
+        bearerTokenSecret = "garage/metrics_token";
+      };
+    })
+  ];
 }

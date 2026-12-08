@@ -118,7 +118,7 @@ in
     };
     authHost = lib.mkOption {
       type = lib.types.str;
-      default = "oci1";
+      description = "Host running authenticate and the databroker.";
     };
     authDomain = lib.mkOption {
       type = lib.types.str;
@@ -187,7 +187,16 @@ in
 
   config = lib.mkMerge [
     {
-      services.kanidm.provision = lib.mkIf config.polaris.services.kanidm.enable {
+      polaris.services.caddy.sites.pomerium-auth = {
+        on = cfg.authHost;
+        domain = cfg.authDomain;
+        originConfig = ''
+          import norobot
+          reverse_proxy ${pomeriumUpstream}
+        '';
+      };
+
+      services.kanidm.provision = lib.mkIf config.polaris.services.kanidm.enabled-here {
         groups =
           lib.mapAttrs' (
             claim: members: lib.nameValuePair (kanidmGroup claim) { inherit members; }
@@ -279,7 +288,7 @@ in
           "nss-lookup.target"
           "tailscaled.service"
         ]
-        ++ lib.optionals config.polaris.services.kanidm.enable [
+        ++ lib.optionals config.polaris.services.kanidm.enabled-here [
           "kanidm.service"
         ];
         # oidc discovery fails if sso doesn't resolve, keep retrying
@@ -290,17 +299,9 @@ in
         };
       };
 
-      services.caddy.virtualHosts = lib.mkIf isAuthHost {
-        ${cfg.authDomain}.extraConfig = ''
-          import norobot
-          reverse_proxy ${pomeriumUpstream}
-        '';
-      };
-
       services.caddy.extraConfig = ''
         (pomerium_handle) {
           handle /.pomerium/* {
-            # readable from js, lets frontends tell if the pomerium session is still alive
             @callback path /.pomerium/callback /.pomerium/callback/
             header @callback +Set-Cookie "_pomerium_pass=1; Path=/; Max-Age=${toString cookieExpire}; Secure; SameSite=Lax"
             reverse_proxy ${pomeriumUpstream}

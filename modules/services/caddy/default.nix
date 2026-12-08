@@ -12,7 +12,7 @@ in
     ./endpoints/file-server.nix
     ./endpoints/webdav.nix
     ./endpoints/authtest.nix
-    ./endpoints/proxies.nix
+    ./sites.nix
   ];
 
   options.polaris.services.caddy = {

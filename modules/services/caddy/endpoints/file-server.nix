@@ -1,30 +1,34 @@
-{ lib, config, ... }:
+{
+  libx,
+  lib,
+  config,
+  ...
+}:
 let
   cfg = config.polaris.services.caddy.endpoints.file-server;
 in
 {
-  options.polaris.services.caddy.endpoints.file-server = {
-    enable = lib.mkEnableOption "caddy file server endpoint";
+  options.polaris.services.caddy.endpoints.file-server = libx.placement lib config cfg // {
     path = lib.mkOption {
       type = lib.types.path;
       default = "/data/files/public";
     };
   };
   config = lib.mkIf cfg.enable {
-    services.caddy.virtualHosts = {
-      "files.girl.pp.ua" = {
-        serverAliases = [
-          "files.beeg.pp.ua"
-          "files-cf.beeg.pp.ua"
-        ];
-        extraConfig = ''
-          import cors *
-          import encode
-          import norobot
-          root * ${cfg.path}
-          file_server browse
-        '';
-      };
+    polaris.services.caddy.sites.file-server = {
+      inherit (cfg) on edge;
+      domain = "files.girl.pp.ua";
+      aliases = [
+        "files.beeg.pp.ua"
+        "files-cf.beeg.pp.ua"
+      ];
+      originConfig = ''
+        import cors *
+        import encode
+        import norobot
+        root * ${cfg.path}
+        file_server browse
+      '';
     };
   };
 }

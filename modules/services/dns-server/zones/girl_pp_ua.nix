@@ -8,7 +8,7 @@ let
   inherit (config.polaris) hosts;
 
   name = "girl.pp.ua";
-  serial = 2026040801; # YYYYMMDDNN
+  serial = 2026120801; # YYYYMMDDNN
 
   /**
     Creates a CNAME record
@@ -96,24 +96,7 @@ in
       ns1 = mkHost hosts.oci1.public;
       ns2 = mkHost hosts.oci2.public;
 
-      # services:
-      # --- oci1 ---
-      files = mkCname "oci1.${name}.";
-      webdav =
-        mkCname "oci1.${name}."
-        // withSubdomains {
-          # (workaround: Dolphin trying to connect over IPv6 on IPv4-only network)
-          legacy = mkCname "ipv4.oci1.${name}.";
-        };
-      sso = mkCname "oci1.${name}.";
-      status = mkCname "oci1.${name}.";
-      authtest = mkCname "oci1.${name}."; # testing
-      # --- oci2 ---
-      redlib = mkCname "oci2.${name}."; # redirect -> old.reddit.com
-      ntfy = mkCname "oci2.${name}.";
-      cloud = mkCname "oci2.${name}."; # redirect -> cloud.lunya.cc
-      paperless = mkCname "oci2.${name}."; # redirect -> paperless.lunya.cc
-      photos = mkCname "oci2.${name}."; # redirect -> photos.lunya.cc
+      # services are generated, see polaris.services.dns-server.cnames
 
       # cdn:
       files-cdn =
