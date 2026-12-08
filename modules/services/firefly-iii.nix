@@ -1,5 +1,6 @@
 {
   config,
+  pkgs,
   lib,
   libx,
   ...
@@ -31,6 +32,14 @@ let
       ${php pkg pool "env HTTPS on"}
     '';
   };
+
+  appConfig = {
+    enable_exchange_rates = true;
+    enable_external_rates = true;
+    enable_external_map = true;
+    allow_webhooks = true;
+  };
+
   caddyOwnsSocket = {
     "listen.owner" = config.services.caddy.user;
     "listen.group" = config.services.caddy.group;
@@ -157,16 +166,13 @@ in
 
       services.firefly-iii = {
         enable = true;
+        package = fireflyPackage;
         poolConfig = caddyOwnsSocket;
         settings = {
           APP_URL = "https://${cfg.domain}";
           APP_KEY_FILE = config.security.nix-secrets.secrets."firefly-iii/appKey".path;
           TRUSTED_PROXIES = "127.0.0.1";
           COOKIE_SECURE = true;
-          ENABLE_EXCHANGE_RATES = true;
-          ENABLE_EXTERNAL_RATES = true;
-          ENABLE_EXTERNAL_MAP = true;
-          ALLOW_WEBHOOKS = true;
 
           DB_CONNECTION = "pgsql";
           DB_DATABASE = "firefly-iii";
@@ -176,7 +182,10 @@ in
           AUTHENTICATION_GUARD_HEADER = "HTTP_${
             lib.toUpper (lib.replaceStrings [ "-" ] [ "_" ] identityHeader)
           }";
-        };
+        }
+        // lib.mapAttrs' (
+          name: value: lib.nameValuePair (lib.toUpper name) (builtins.toJSON value)
+        ) appConfig;
       };
 
       services.firefly-iii-data-importer = {
@@ -215,8 +224,8 @@ in
         ];
       };
 
-      # passport has no declarative clients, upsert ours after firefly migrates
-      systemd.services.firefly-iii-importer-client = {
+      # passport has no declarative clients and admin settings live in the db, upsert both after firefly migrates
+      systemd.services.firefly-iii-provision = {
         after = [ "firefly-iii-setup.service" ];
         requires = [ "firefly-iii-setup.service" ];
         wantedBy = [ "multi-user.target" ];
@@ -249,7 +258,18 @@ in
             grant_types = EXCLUDED.grant_types,
             revoked = false,
             updated_at = now();
+          ${lib.concatStrings (
+            lib.mapAttrsToList (name: value: ''
+              UPDATE configuration SET data = '${builtins.toJSON value}', updated_at = now(), deleted_at = NULL WHERE name = '${name}';
+              INSERT INTO configuration (name, data, created_at, updated_at)
+                SELECT '${name}', '${builtins.toJSON value}', now(), now()
+                WHERE NOT EXISTS (SELECT 1 FROM configuration WHERE name = '${name}');
+            '') appConfig
+          )}
           SQL
+          ${lib.concatMapStrings (name: ''
+            ${config.services.firefly-iii.package.phpPackage}/bin/php ${config.services.firefly-iii.package}/artisan cache:forget ff3-config-${name}
+          '') (lib.attrNames appConfig)}
         '';
       };
 
