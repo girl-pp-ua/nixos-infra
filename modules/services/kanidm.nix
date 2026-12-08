@@ -92,6 +92,7 @@ in
                 "nextcloud.access"
                 "paperless.access"
                 "paperless.django_admin"
+                "firefly.access"
                 "immich.access"
                 "immich.role.admin"
                 "forgejo.access"

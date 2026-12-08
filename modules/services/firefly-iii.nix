@@ -1,0 +1,280 @@
+{
+  config,
+  lib,
+  libx,
+  ...
+}:
+let
+  cfg = config.polaris.services.firefly-iii;
+  identityHeader = "X-Pomerium-Claim-Email";
+  upstreamDir = "/run/pomerium-upstreams";
+  fireflySock = "${upstreamDir}/firefly-iii.sock";
+  importerSock = "${upstreamDir}/firefly-iii-data-importer.sock";
+
+  route =
+    r:
+    {
+      inherit (cfg) domain;
+      to = "unix://${fireflySock}";
+    }
+    // r;
+  php = pkg: pool: ''
+    root * ${pkg}/public
+    php_fastcgi unix/${config.services.phpfpm.pools.${pool}.socket}
+    file_server
+  '';
+  socketVhost = port: sock: pkg: pool: {
+    "http://:${toString port}".extraConfig = ''
+      bind unix/${sock}|0666
+      ${php pkg pool}
+    '';
+  };
+  caddyOwnsSocket = {
+    "listen.owner" = config.services.caddy.user;
+    "listen.group" = config.services.caddy.group;
+  };
+in
+{
+  options.polaris.services.firefly-iii = libx.placement lib config cfg // {
+    domain = lib.mkOption {
+      type = lib.types.str;
+      default = "firefly.lunya.cc";
+    };
+    intraDomain = lib.mkOption {
+      type = lib.types.str;
+      default = "firefly.polaris";
+    };
+    port = lib.mkOption {
+      type = lib.types.port;
+      default = 16009;
+      description = "Loopback port for the data importer's server-side api calls.";
+    };
+    importer = {
+      domain = lib.mkOption {
+        type = lib.types.str;
+        default = "data-importer.firefly.lunya.cc";
+      };
+      clientId = lib.mkOption {
+        type = lib.types.str;
+        default = "00000000-0000-4000-8000-000000000001";
+      };
+    };
+  };
+
+  config = lib.mkMerge [
+    (lib.mkIf cfg.enable {
+      polaris.services.caddy.sites.firefly-iii = {
+        inherit (cfg) on edge;
+        inherit (cfg) domain intraDomain;
+        intraRedirect = true;
+        deviceCert = true;
+        edgeConfig = ''
+          import encode
+          import norobot
+        '';
+        originConfig = ''
+          import encode
+          import norobot
+
+          # only pomerium should set this one!!
+          request_header -${identityHeader}
+
+          import pomerium_handle
+          import pomerium_secure
+        '';
+      };
+
+      polaris.services.caddy.sites.firefly-iii-data-importer = {
+        inherit (cfg) on edge;
+        inherit (cfg.importer) domain;
+        edgeConfig = ''
+          import encode
+          import norobot
+        '';
+        originConfig = ''
+          import encode
+          import norobot
+          import pomerium_handle
+          import pomerium_secure
+        '';
+      };
+
+      services.kanidm.provision = lib.mkIf config.polaris.services.kanidm.enabled-here {
+        groups."firefly.access" = { };
+      };
+    })
+    (lib.mkIf cfg.enabled-here {
+      polaris.services.pomerium = {
+        enable = true;
+        routes = {
+          firefly = route {
+            group = "firefly.access";
+            identityHeaders = true;
+          };
+          firefly-api = route {
+            prefix = "/api/";
+            group = "firefly.access";
+            devices = [ "pixel10" ];
+          };
+          firefly-data-importer = {
+            inherit (cfg.importer) domain;
+            to = "unix://${importerSock}";
+            group = "firefly.access";
+          };
+        };
+      };
+      services.pomerium.settings.jwt_claims_headers.${identityHeader} = "email";
+
+      users.groups.pomerium-upstream = { };
+      systemd.services.pomerium.serviceConfig.SupplementaryGroups = [ "pomerium-upstream" ];
+      systemd.tmpfiles.settings.pomerium-upstreams.${upstreamDir}.d = {
+        user = config.services.caddy.user;
+        group = "pomerium-upstream";
+        mode = "0750";
+      };
+
+      services.caddy.virtualHosts =
+        socketVhost 16010 fireflySock config.services.firefly-iii.package "firefly-iii"
+        //
+          socketVhost 16011 importerSock config.services.firefly-iii-data-importer.package
+            "firefly-iii-data-importer"
+        // {
+          # token-only path for the importer, no remote_user login here
+          "http://:${toString cfg.port}" = {
+            listenAddresses = [ "127.0.0.1" ];
+            extraConfig = ''
+              request_header -${identityHeader}
+              @api path /api/* /oauth/token
+              handle @api {
+                ${php config.services.firefly-iii.package "firefly-iii"}
+              }
+              respond 404
+            '';
+          };
+        };
+
+      services.firefly-iii = {
+        enable = true;
+        poolConfig = caddyOwnsSocket;
+        settings = {
+          APP_URL = "https://${cfg.domain}";
+          APP_KEY_FILE = config.security.nix-secrets.secrets."firefly-iii/appKey".path;
+          TRUSTED_PROXIES = "127.0.0.1";
+          COOKIE_SECURE = true;
+          ENABLE_EXCHANGE_RATES = true;
+          ENABLE_EXTERNAL_RATES = true;
+          ENABLE_EXTERNAL_MAP = true;
+          ALLOW_WEBHOOKS = true;
+
+          DB_CONNECTION = "pgsql";
+          DB_DATABASE = "firefly-iii";
+          DB_USERNAME = "firefly-iii";
+
+          AUTHENTICATION_GUARD = "remote_user_guard";
+          AUTHENTICATION_GUARD_HEADER = "HTTP_${
+            lib.toUpper (lib.replaceStrings [ "-" ] [ "_" ] identityHeader)
+          }";
+        };
+      };
+
+      services.firefly-iii-data-importer = {
+        enable = true;
+        poolConfig = caddyOwnsSocket;
+        settings = {
+          APP_URL = "https://${cfg.importer.domain}";
+          TRUSTED_PROXIES = "127.0.0.1";
+          SESSION_SECURE_COOKIE = true;
+          FIREFLY_III_URL = "http://127.0.0.1:${toString cfg.port}";
+          VANITY_URL = "https://${cfg.domain}";
+          FIREFLY_III_CLIENT_ID = cfg.importer.clientId;
+        };
+      };
+
+      services.phpfpm.pools = lib.genAttrs [ "firefly-iii" "firefly-iii-data-importer" ] (_: {
+        phpOptions.expose_php = "Off";
+      });
+      systemd.services.phpfpm-firefly-iii.serviceConfig = {
+        ProtectSystem = lib.mkForce "strict";
+        ReadWritePaths = [ config.services.firefly-iii.dataDir ];
+        IPAddressDeny = [
+          "10.0.0.0/8"
+          "100.64.0.0/10"
+          "172.16.0.0/12"
+          "192.168.0.0/16"
+          "link-local"
+          "fc00::/7"
+        ];
+        IPAddressAllow = "localhost";
+      };
+      systemd.services.phpfpm-firefly-iii-data-importer.serviceConfig = {
+        ProtectSystem = lib.mkForce "strict";
+        ReadWritePaths = [
+          config.services.firefly-iii-data-importer.dataDir
+        ];
+      };
+
+      # passport has no declarative clients, upsert ours after firefly migrates
+      systemd.services.firefly-iii-importer-client = {
+        after = [ "firefly-iii-setup.service" ];
+        requires = [ "firefly-iii-setup.service" ];
+        wantedBy = [ "multi-user.target" ];
+        path = [ config.services.postgresql.package ];
+        serviceConfig = {
+          Type = "oneshot";
+          RemainAfterExit = true;
+          User = config.services.firefly-iii.user;
+        };
+        script = ''
+          psql -v ON_ERROR_STOP=1 firefly-iii <<'SQL'
+          INSERT INTO oauth_clients (id, name, secret, redirect_uris, grant_types, revoked, created_at, updated_at)
+          VALUES (
+            '${cfg.importer.clientId}',
+            'Data Importer',
+            NULL,
+            '${builtins.toJSON [ "https://${cfg.importer.domain}/callback" ]}',
+            '${
+              builtins.toJSON [
+                "authorization_code"
+                "refresh_token"
+              ]
+            }',
+            false, now(), now()
+          )
+          ON CONFLICT (id) DO UPDATE SET
+            name = EXCLUDED.name,
+            secret = NULL,
+            redirect_uris = EXCLUDED.redirect_uris,
+            grant_types = EXCLUDED.grant_types,
+            revoked = false,
+            updated_at = now();
+          SQL
+        '';
+      };
+
+      services.postgresql = {
+        enable = true;
+        ensureDatabases = [ "firefly-iii" ];
+        ensureUsers = [
+          {
+            name = "firefly-iii";
+            ensureDBOwnership = true;
+          }
+        ];
+      };
+
+      polaris.backup2 = {
+        paths = [
+          config.services.firefly-iii.dataDir
+          config.services.firefly-iii-data-importer.dataDir
+        ];
+        postgresql.databases = [ "firefly-iii" ];
+      };
+
+      security.nix-secrets.secrets."firefly-iii/appKey" = {
+        owner = config.services.firefly-iii.user;
+        group = config.services.firefly-iii.group;
+        mode = "0400";
+      };
+    })
+  ];
+}

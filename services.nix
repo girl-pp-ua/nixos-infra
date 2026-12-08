@@ -35,6 +35,10 @@
       on = "dell-sv";
       edge = "astra";
     };
+    firefly-iii = {
+      on = "dell-sv";
+      edge = "astra";
+    };
     immich = {
       on = "dell-sv";
       edge = "astra";

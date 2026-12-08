@@ -38,7 +38,7 @@ let
       from = "https://${r.domain}";
       preserve_host_header = true;
       allow_websockets = true;
-      pass_identity_headers = false;
+      pass_identity_headers = r.identityHeaders;
       remove_request_headers = [
         deviceCert.header
       ]
@@ -164,6 +164,11 @@ in
               type = with lib.types; nullOr str;
               default = null;
               description = "Kanidm group required for access";
+            };
+            identityHeaders = lib.mkOption {
+              type = lib.types.bool;
+              default = false;
+              description = "Send the pomerium jwt and `jwt_claims_headers` upstream";
             };
             public = lib.mkOption {
               type = lib.types.bool;

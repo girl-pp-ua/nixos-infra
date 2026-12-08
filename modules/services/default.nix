@@ -12,6 +12,7 @@
     ./forgejo.nix
     ./home-assistant.nix
     ./hydra.nix
+    ./firefly-iii.nix
     ./garage.nix
     ./immich.nix
     ./karakeep
