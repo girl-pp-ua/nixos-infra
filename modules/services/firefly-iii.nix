@@ -18,15 +18,17 @@ let
       to = "unix://${fireflySock}";
     }
     // r;
-  php = pkg: pool: ''
+  php = pkg: pool: fastcgiExtra: ''
     root * ${pkg}/public
-    php_fastcgi unix/${config.services.phpfpm.pools.${pool}.socket}
+    php_fastcgi unix/${config.services.phpfpm.pools.${pool}.socket} {
+      ${fastcgiExtra}
+    }
     file_server
   '';
   socketVhost = port: sock: pkg: pool: {
     "http://:${toString port}".extraConfig = ''
       bind unix/${sock}|0666
-      ${php pkg pool}
+      ${php pkg pool "env HTTPS on"}
     '';
   };
   caddyOwnsSocket = {
@@ -146,7 +148,7 @@ in
               request_header -${identityHeader}
               @api path /api/* /oauth/token
               handle @api {
-                ${php config.services.firefly-iii.package "firefly-iii"}
+                ${php config.services.firefly-iii.package "firefly-iii" ""}
               }
               respond 404
             '';
