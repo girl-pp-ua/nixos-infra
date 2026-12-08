@@ -254,6 +254,10 @@ in
           FIREFLY_III_URL = "http://127.0.0.1:${toString cfg.port}";
           VANITY_URL = "https://${cfg.domain}";
           FIREFLY_III_CLIENT_ID = cfg.importer.clientId;
+          ENABLE_BANKING_APP_ID_FILE =
+            config.security.nix-secrets.secrets."firefly-iii-data-importer/enableBanking/appId".path;
+          ENABLE_BANKING_PRIVATE_KEY =
+            config.security.nix-secrets.secrets."firefly-iii-data-importer/enableBanking/privateKey".path;
         };
       };
 
@@ -348,11 +352,24 @@ in
         postgresql.databases = [ "firefly-iii" ];
       };
 
-      security.nix-secrets.secrets."firefly-iii/appKey" = {
-        owner = config.services.firefly-iii.user;
-        group = config.services.firefly-iii.group;
-        mode = "0400";
-      };
+      security.nix-secrets.secrets = {
+        "firefly-iii/appKey" = {
+          owner = config.services.firefly-iii.user;
+          group = config.services.firefly-iii.group;
+          mode = "0400";
+        };
+      }
+      //
+        lib.genAttrs
+          [
+            "firefly-iii-data-importer/enableBanking/appId"
+            "firefly-iii-data-importer/enableBanking/privateKey"
+          ]
+          (_: {
+            owner = config.services.firefly-iii-data-importer.user;
+            group = config.services.firefly-iii-data-importer.group;
+            mode = "0400";
+          });
     })
   ];
 }
