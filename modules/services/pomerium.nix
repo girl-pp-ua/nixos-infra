@@ -158,15 +158,12 @@ in
             group = lib.mkOption {
               type = with lib.types; nullOr str;
               default = null;
-              description = "Kanidm group required for access.";
+              description = "Kanidm group required for access";
             };
             public = lib.mkOption {
               type = lib.types.bool;
               default = false;
-              description = ''
-                Allow unauthenticated access. Cookies and `Authorization` are stripped,
-                so upstream never sees a session on this route. Keep `regex` tight.
-              '';
+              description = "Allow unauthenticated access";
             };
             devices = lib.mkOption {
               type = with lib.types; listOf str;
