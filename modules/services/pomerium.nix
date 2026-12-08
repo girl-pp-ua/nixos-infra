@@ -32,6 +32,8 @@ let
   devicePolicy = names: ''
     package pomerium.policy
 
+    import rego.v1
+
     default allow := false
 
     allow if input.http.headers["${deviceCert.header}"] in {${
