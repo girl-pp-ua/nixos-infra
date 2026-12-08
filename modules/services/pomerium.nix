@@ -32,6 +32,7 @@ let
     }}
   '';
 
+  isUnix = r: r.to != null && lib.hasPrefix "unix://" r.to;
   mkRoute =
     r:
     {
@@ -72,6 +73,9 @@ let
           ];
         }
     )
+    // lib.optionalAttrs (isUnix r) {
+      prefix_rewrite = if r.prefix != null then r.prefix else "/";
+    }
     // lib.optionalAttrs (r.devices != [ ]) {
       sub_policies = [
         {
@@ -237,6 +241,7 @@ in
             "set exactly one of `to` or `response`" = r: (r.to == null) != (r.response == null);
             "set either `group` or `public`" = r: r.public == (r.group == null);
             "`prefix` and `regex` are exclusive" = r: r.prefix == null || r.regex == null;
+            "`regex` routes can't use a unix `to`" = r: !(isUnix r && r.regex != null);
             "unknown device in `devices`" = r: lib.all (n: deviceCert.fingerprints ? ${n}) r.devices;
           };
         in
