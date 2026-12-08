@@ -294,6 +294,10 @@ in
         };
       };
 
+      networking.firewall.interfaces.${config.services.tailscale.interfaceName}.allowedTCPPorts =
+        lib.mkIf isAuthHost
+          [ cfg.grpcPort ];
+
       systemd.services.pomerium = {
         after = [
           "nss-lookup.target"
