@@ -32,6 +32,34 @@ let
       ${php pkg pool "env HTTPS on"}
     '';
   };
+  # add "import data" link to the importer under export in the sidebar
+  fireflyPackage = lib.makeOverridable (
+    args:
+    let
+      base = pkgs.firefly-iii.override args;
+      sidebar = "resources/views/components/layout/sidebar.blade.php";
+      exportItem = "<p>{{ __('firefly.export_data_menu') }}</p>";
+      importItem = lib.concatStrings [
+        "</a></li><li class=\"nav-item\">"
+        "<a href=\"https://${cfg.importer.domain}/\" class=\"nav-link\">"
+        "<em class=\"nav-icon bi bi-download\"></em><p>Import data</p>"
+      ];
+    in
+    pkgs.runCommand "firefly-iii-${base.version}"
+      {
+        passthru = { inherit (base) phpPackage version; };
+      }
+      ''
+        cp -rs --no-preserve=mode ${base} $out
+        for f in artisan bootstrap/app.php public/index.php; do
+          rm $out/$f
+          cp ${base}/$f $out/$f
+        done
+        rm $out/${sidebar}
+        substitute ${base}/${sidebar} $out/${sidebar} \
+          --replace-fail ${lib.escapeShellArg exportItem} ${lib.escapeShellArg (exportItem + importItem)}
+      ''
+  ) { };
 
   appConfig = {
     enable_exchange_rates = true;
