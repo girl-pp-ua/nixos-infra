@@ -65,10 +65,17 @@ let
         passthru = { inherit (base) phpPackage version; };
       }
       ''
-        cp -rs --no-preserve=mode ${base} $out
-        # composer's autoloader resolves classes from its own __DIR__, so it must live here for the guard override
+        # laravel realpath()s app/ for command and listener discovery, so only vendor/ can be symlinks
+        mkdir $out
         pushd ${base}
-        for f in artisan bootstrap/app.php public/index.php vendor/autoload.php vendor/composer/*.php; do
+        shopt -s dotglob
+        for e in *; do
+          [ "$e" = vendor ] || cp -rP "$e" $out/
+        done
+        # composer's autoloader maps classes from its own __DIR__
+        cp -rs ${base}/vendor $out/vendor
+        chmod -R u+w $out
+        for f in vendor/autoload.php vendor/composer/*.php; do
           rm $out/$f
           cp $f $out/$f
         done
