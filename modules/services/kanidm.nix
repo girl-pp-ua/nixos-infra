@@ -87,7 +87,7 @@ in
                 "prasol258@gmail.com"
               ];
               groups = [
-                "pomerium.authtest_access"
+                "authtest.access"
                 "oracle-cloud-infrastructure.access"
                 "nextcloud.access"
                 "paperless.access"

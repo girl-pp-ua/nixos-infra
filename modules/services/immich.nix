@@ -116,7 +116,7 @@ in
         routes.immich-admin = {
           inherit (cfg) domain;
           to = "http://localhost:${toString config.services.immich.port}";
-          group = "immich_admin";
+          group = "immich.role.admin";
         };
       };
 

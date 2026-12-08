@@ -75,7 +75,7 @@ in
         routes.karakeep-admin = {
           inherit (cfg) domain;
           to = "http://127.0.0.1:${toString cfg.port}";
-          group = "karakeep_admin";
+          group = "karakeep.admin";
         };
       };
 

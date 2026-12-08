@@ -29,7 +29,7 @@ in
             status = 200;
             body = "OK";
           };
-          group = "authtest_access";
+          group = "authtest.access";
         };
       };
     })

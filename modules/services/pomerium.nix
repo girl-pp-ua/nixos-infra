@@ -16,17 +16,7 @@ let
     inherit (cfg) client_id;
   };
 
-  # `groups` claim value (what routes check) -> kanidm groups granting it
-  claimGroups = {
-    authtest_access = [ ];
-    paperless_access = [ "paperless.access" ];
-    paperless_django_admin = [ "paperless.django_admin" ];
-    immich_admin = [ "immich.role.admin" ];
-    forgejo_admin = [ "forgejo.admin" ];
-    karakeep_admin = [ "karakeep.admin" ];
-    hydra_downloads = [ "hydra.downloads" ];
-  };
-  kanidmGroup = claim: "pomerium.${claim}";
+  groupSpn = group: "${group}@${config.polaris.services.kanidm.domain}";
 
   deviceCert = config.polaris.services.caddy.deviceCert;
   devicePolicy = names: ''
@@ -74,7 +64,11 @@ let
           };
         }
       else
-        { policy.allow."or" = [ { "claim/groups" = r.group; } ]; }
+        {
+          policy.allow."or" = [
+            { "claim/groups" = groupSpn r.group; }
+          ];
+        }
     )
     // lib.optionalAttrs (r.devices != [ ]) {
       sub_policies = [
@@ -163,7 +157,7 @@ in
             group = lib.mkOption {
               type = with lib.types; nullOr str;
               default = null;
-              description = "Value of the kanidm `groups` claim required for access.";
+              description = "Kanidm group required for access.";
             };
             public = lib.mkOption {
               type = lib.types.bool;
@@ -199,13 +193,7 @@ in
       };
 
       services.kanidm.provision = lib.mkIf config.polaris.services.kanidm.enabled-here {
-        groups =
-          lib.mapAttrs' (
-            claim: members: lib.nameValuePair (kanidmGroup claim) { inherit members; }
-          ) claimGroups
-          // {
-            "pomerium.access".members = map kanidmGroup (lib.attrNames claimGroups);
-          };
+        groups."authtest.access" = { };
 
         systems.oauth2.${cfg.client_id} = {
           displayName = "Pomerium AuthTest";
@@ -213,15 +201,12 @@ in
           preferShortUsername = true;
           basicSecretFile = config.security.nix-secrets.templates."kanidm/pomerium/clientSecret".path;
           originUrl = "https://${cfg.authDomain}/oauth2/callback";
-          scopeMaps."pomerium.access" = [
+          scopeMaps.idm_all_persons = [
             "profile"
             "email"
             "groups"
             "openid"
           ];
-          claimMaps.groups.valuesByGroup = lib.mapAttrs' (
-            claim: _: lib.nameValuePair (kanidmGroup claim) [ claim ]
-          ) claimGroups;
         };
       };
 

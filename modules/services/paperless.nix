@@ -71,10 +71,10 @@ in
       polaris.services.pomerium = {
         enable = true;
         routes = {
-          paperless = route { group = "paperless_access"; };
+          paperless = route { group = "paperless.access"; };
           paperless-api = route {
             prefix = "/api/";
-            group = "paperless_access";
+            group = "paperless.access";
             devices = lib.attrNames config.polaris.services.caddy.deviceCert.fingerprints;
           };
           paperless-share = route {
@@ -84,7 +84,7 @@ in
           };
           paperless-admin = route {
             prefix = "/admin/";
-            group = "paperless_django_admin";
+            group = "paperless.django_admin";
           };
         };
       };

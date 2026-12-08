@@ -224,7 +224,7 @@ in
         routes.hydra-downloads = {
           inherit (cfg) domain;
           to = "http://127.0.0.1:${toString cfg.port}";
-          group = "hydra_downloads";
+          group = "hydra.downloads";
         };
       };
 

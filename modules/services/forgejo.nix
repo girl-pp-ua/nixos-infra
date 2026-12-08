@@ -96,7 +96,7 @@ in
         routes.forgejo-admin = {
           inherit (cfg) domain;
           to = "unix://${config.services.forgejo.settings.server.HTTP_ADDR}";
-          group = "forgejo_admin";
+          group = "forgejo.admin";
         };
       };
 
