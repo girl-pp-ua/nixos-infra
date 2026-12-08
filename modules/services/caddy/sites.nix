@@ -1,5 +1,6 @@
 #   edge:   `domain` over tls on `edge`, reverse proxies to the origin
-#   origin: `http://domain:originPort` on `on`'s internal addresses, serves the app
+#   origin: `http://domain` on `on`'s internal addresses, serves the app
+#           (on `originPort` when edge and origin share a host)
 { config, lib, ... }:
 let
   cfg = config.polaris.services.caddy;
@@ -7,7 +8,13 @@ let
   inherit (config.polaris) hosts;
 
   sameHost = site: site.edge == site.on;
-  originAddr = site: if sameHost site then "127.0.0.1" else hosts.${site.on}.internal.fqdn;
+  originAddr =
+    site:
+    if sameHost site then
+      "127.0.0.1:${toString cfg.originPort}"
+    else
+      # plain :80 so either side can be deployed first
+      "${hosts.${site.on}.internal.fqdn}:80";
   edgeAddrs =
     site:
     if sameHost site then "127.0.0.1 ::1" else with hosts.${site.edge}.internal; "${ipv4} ${ipv6}";
@@ -106,12 +113,12 @@ let
     serverAliases = site.aliases;
     extraConfig = ''
       ${lib.optionalString site.deviceCert "import device_cert\n"}${site.edgeConfig}
-      reverse_proxy http://${originAddr site}:${toString cfg.originPort}
+      reverse_proxy http://${originAddr site}
     '';
   };
   # keyed `http://domain` so modules (and nextcloud-extras) can add to it, the port is only in hostName
   originVhost = site: {
-    hostName = "http://${site.domain}:${toString cfg.originPort}";
+    hostName = "http://${site.domain}${lib.optionalString (sameHost site) ":${toString cfg.originPort}"}";
     listenAddresses = cfg.internalListenAddresses;
     serverAliases = lib.optional (site.intraDomain != null) "http://${site.intraDomain}";
     extraConfig = ''
@@ -141,7 +148,7 @@ in
     originPort = lib.mkOption {
       type = lib.types.port;
       default = 16000;
-      description = "Port origin vhosts listen on, so they never collide with the edge's :80.";
+      description = "Port for origin vhosts on their edge's host, so they don't collide with the edge's :80.";
     };
   };
 
@@ -156,10 +163,6 @@ in
         message = "polaris.services.caddy.sites: ${s.domain}: unknown origin or edge without a public name";
       }
     ]) sites;
-
-    networking.firewall.interfaces.${config.services.tailscale.interfaceName}.allowedTCPPorts =
-      lib.mkIf (lib.any (s: s.on == hostName && !sameHost s) sites)
-        [ cfg.originPort ];
 
     services.caddy.virtualHosts = lib.mkMerge (
       map (site: lib.optionalAttrs (site.edge == hostName) { ${site.domain} = edgeVhost site; }) sites
