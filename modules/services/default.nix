@@ -9,7 +9,6 @@
     ./attic.nix
     ./backup.nix
     ./bookorbit.nix
-    ./dashy.nix
     ./forgejo.nix
     ./home-assistant.nix
     ./hydra.nix

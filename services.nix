@@ -24,7 +24,6 @@
     };
 
     # astra
-    dashy.on = "astra";
     svn.on = "astra";
 
     # dell-sv
