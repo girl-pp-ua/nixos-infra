@@ -31,6 +31,10 @@ MONO_JAR = {
     "withdrawal": re.compile(r"^Поповнення (?:банки )?«(.+)»$"),
     "deposit": re.compile(r"^(?:Часткове )?зняття банки «(.+)»$", re.I),
 }
+# wise books a move between its own balances on both with the same id
+WISE_MOVE = re.compile(r"^(BALANCE-\d+) (?:Moved |Spare change)")
+# money pushed in from a card, e.g. a pko PAYCARD-TRANSFER
+WISE_TOPUP = re.compile(r"^TRANSFER-\d+ Topped up account$")
 
 
 def fmt(v):
@@ -98,6 +102,12 @@ class Book:
                 self.own[norm(iban)] = self.by_name[name]
                 self.alias_ibans.setdefault(self.by_name[name], []).append(norm(iban))
         self.aliases = aliases
+        # money sent to one account of a group can land in any of them, e.g. a wise iban and its jars
+        self.group = {}
+        for names in conf.get("groups", []):
+            ids = [self.by_name[n] for n in names if n in self.by_name]
+            for i in ids:
+                self.group[i] = ids[0]
         self.mono_categories = set(mono_categories)
         self.mono_jar_account = mono_jar_account
 
@@ -140,11 +150,13 @@ class Book:
                 src = jar
             cp = s["destination_name"] if t == "withdrawal" else s["source_name"]
             cp_iban = norm(s.get("destination_iban") if t == "withdrawal" else s.get("source_iban"))
-            text = f"{cp}\n{s.get('description') or ''}"
+            desc = (s.get("description") or "").strip()
+            text = f"{cp}\n{desc}"
+            wise_move = WISE_MOVE.match(desc)
             # card payments land on the same catch-all, only the transfer mccs count
             generic = (s["external_id"].startswith(MONO) and cp in MONO_GENERIC
                        and s.get("category_name") in self.mono_categories)
-            hinted = generic or any(h.search(text) for h in self.hints)
+            hinted = generic or bool(wise_move or WISE_TOPUP.match(desc)) or any(h.search(text) for h in self.hints)
             if t == "withdrawal" and self.accounts[s["source_id"]]["type"] != "asset":
                 continue
             if t == "deposit" and self.accounts[s["destination_id"]]["type"] != "asset":
@@ -161,21 +173,36 @@ class Book:
                 "type": t,
                 "src": src,
                 "dst": dst,
+                "src_g": self.group.get(src, src),
+                "dst_g": self.group.get(dst, dst),
                 "known": known,
                 # money sent to your own iban X only arrives in the account with iban X
                 "pinned": t != "transfer" and bool(cp_iban) and any(h.search(cp or "") for h in self.selfs),
-                "cp_owner": self.own.get(cp_iban),
+                "cp_owner": self.group.get(self.own.get(cp_iban), self.own.get(cp_iban)),
                 "date": dt.date.fromisoformat(s["date"][:10]),
                 "amounts": amounts,
                 "ext": s["external_id"],
                 "ir": s.get("internal_reference") or "",
-                "refs": set(REF.findall((s.get("description") or "").upper())),
+                "refs": set(REF.findall(desc.upper())) | ({wise_move[1]} if wise_move else set()),
             })
         return out
 
     def describe(self, leg):
         a = ", ".join(f"{fmt(v)} {c}" for c, v in leg["amounts"].items())
         return f"#{leg['g']} {leg['type']} {leg['date']} {self.name(leg['src'])} -> {self.name(leg['dst'])} ({a})"
+
+
+def end(legs, key):
+    """The src or dst the legs agree on, None if they don't."""
+    xs = {leg[key] for leg in legs if leg[key]}
+    if len(xs) == 1:
+        return next(iter(xs))
+    if len({leg[key + "_g"] for leg in legs if leg[key]}) != 1:
+        return None
+    # same group: a statement knows its own account, the other bank only knew the iban
+    side = "withdrawal" if key == "src" else "deposit"
+    own = {leg[key] for leg in legs if leg[key] and leg["type"] == side}
+    return next(iter(own)) if len(own) == 1 else None
 
 
 def pair_tier(a, b):
@@ -188,12 +215,12 @@ def pair_tier(a, b):
         return None
     if a["type"] == b["type"] == "transfer" and not (a["ir"] and b["ir"]):
         return None  # e.g. the monobank bot's own pairs
-    src = {x for x in (a["src"], b["src"]) if x}
-    dst = {x for x in (a["dst"], b["dst"]) if x}
-    if len(src) != 1 or len(dst) != 1 or src == dst:
+    src, dst = end((a, b), "src"), end((a, b), "dst")
+    if src is None or dst is None or src == dst:
         return None
+    group = lambda key, aid: next(x[key + "_g"] for x in (a, b) if x[key] == aid)
     for leg in (a, b):
-        if leg["pinned"] and leg["cp_owner"] != (next(iter(dst)) if leg["type"] == "withdrawal" else next(iter(src))):
+        if leg["pinned"] and leg["cp_owner"] != (group("dst", dst) if leg["type"] == "withdrawal" else group("src", src)):
             return None
     if abs((a["date"] - b["date"]).days) > WINDOW:
         return None
@@ -245,8 +272,9 @@ def match(ls):
 
 
 def wanted(book, group):
-    src = next(x["src"] for x in group if x["src"])
-    dst = next(x["dst"] for x in group if x["dst"])
+    src, dst = end(group, "src"), end(group, "dst")
+    if src is None or dst is None:
+        return None
     scur, dcur = book.accounts[src]["currency_code"], book.accounts[dst]["currency_code"]
     amounts = {}
     for leg in group:
@@ -368,7 +396,8 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--apply", action="store_true", help="write changes, default is a dry run")
     p.add_argument("--since", default=str(dt.date.today() - dt.timedelta(days=60)))
-    p.add_argument("--config", help='json, - for stdin: {"self": [regex for your own name], "hints": [regex on counterparty or description], "aliases": {"<iban>": "<asset name>"}}')
+    p.add_argument("--config", help='json, - for stdin: {"self": [regex for your own name], "hints": [regex on counterparty or description], '
+                   '"aliases": {"<iban>": "<asset name>"}, "groups": [["<asset name>", ...]]}')
     p.add_argument("--mono-category", action="append", default=[], help="monobank bot category of transfer mccs")
     p.add_argument("--mono-jar-account", help="asset name of a monobank jar, {} is the jar title, e.g. 'Mono jar {}'")
     p.add_argument("-v", "--verbose", action="store_true", help="list legs that stay unpaired")

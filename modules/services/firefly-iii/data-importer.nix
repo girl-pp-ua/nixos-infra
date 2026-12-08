@@ -109,22 +109,31 @@ in
           runuser = "${pkgs.util-linux}/bin/runuser";
           baseConfig = config.security.nix-secrets.secrets."firefly-iii-data-importer/importConfig".path;
           fileSettings = lib.filterAttrs (n: _: lib.hasSuffix "_FILE" n) di.settings;
-          # account uids change with every enable banking session, ibans don't
+          # account uids change with every enable banking session, ibans don't.
+          # ibans shared by several balances (wise gbp/pln) and accounts without one (jars)
+          # use the mapping picked in the importer ui, unless it books two accounts into one
           withLatestSession = pkgs.writeText "firefly-iii-cron-config.jq" ''
-            ($job[0].service_accounts | map(select((.iban // "") != "") | { key: (.iban | gsub(" "; "")), value: .uid }) | from_entries) as $uids
+            ($job[0].service_accounts
+              | map({ iban: ((.iban // "") | gsub(" "; "")), uid })
+              | map(select(.iban != "")) | group_by(.iban) | map(select(length == 1) | .[0] | { key: .iban, value: .uid })
+              | from_entries) as $uids
+            | ($assets.data | map(.id | tonumber)) as $ids
+            | ([ $assets.data[]
+                | { iban: ((.attributes.iban // "") | gsub(" "; "")), name: (.attributes.name | gsub(" "; "")), id: (.id | tonumber) }
+                | ((if .iban != "" then $uids[.iban] else null end) // $uids[.name]) as $uid
+                | select($uid != null)
+                | { key: $uid, value: .id } ] | from_entries) as $byIban
+            | ($job[0].configuration.accounts // {}
+                | to_entries | map(.value |= tonumber)
+                | map(select(.value as $v | ($ids | index($v)) != null and ($byIban | to_entries | map(.value) | index($v)) == null))
+                | group_by(.value) | map(select(length == 1) | .[0]) | from_entries) as $picked
             # the base config is one bank's export, the bank itself comes from the job
             | .enable_banking_sessions = $job[0].configuration.enable_banking_sessions
             | .enable_banking_country = $job[0].configuration.enable_banking_country
             | .enable_banking_bank = $job[0].configuration.enable_banking_bank
             | .enable_banking_auth_id = $job[0].configuration.enable_banking_auth_id
             | .new_accounts = {}
-            | .accounts = (
-                [ $assets.data[]
-                  | { iban: ((.attributes.iban // "") | gsub(" "; "")), name: (.attributes.name | gsub(" "; "")), id: (.id | tonumber) }
-                  | ((if .iban != "" then $uids[.iban] else null end) // $uids[.name]) as $uid
-                  | select($uid != null)
-                  | { key: $uid, value: .id } ]
-                | from_entries)
+            | .accounts = $picked + $byIban
           '';
         in
         {
