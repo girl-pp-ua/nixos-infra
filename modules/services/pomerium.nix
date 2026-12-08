@@ -3,6 +3,7 @@
   lib,
   libx,
   root,
+  inputs,
   ...
 }:
 let
@@ -20,6 +21,13 @@ let
   groupSpn = group: "${group}@${config.polaris.services.kanidm.domain}";
 
   deviceCert = config.polaris.services.caddy.deviceCert;
+  deviceTokenHeader = "X-Polaris-Device-Token";
+  deviceTokens = import "${inputs.secrets}/device-tokens.nix";
+  regoSet =
+    names: set:
+    "{${
+      lib.concatMapStringsSep ", " builtins.toJSON (lib.attrVals (lib.filter (n: set ? ${n}) names) set)
+    }}";
   devicePolicy = names: ''
     package pomerium.policy
 
@@ -27,9 +35,9 @@ let
 
     default allow := false
 
-    allow if input.http.headers["${deviceCert.header}"] in {${
-      lib.concatMapStringsSep ", " (n: builtins.toJSON deviceCert.fingerprints.${n}) names
-    }}
+    allow if input.http.headers["${deviceCert.header}"] in ${regoSet names deviceCert.fingerprints}
+
+    allow if crypto.sha256(input.http.headers["${deviceTokenHeader}"]) in ${regoSet names deviceTokens}
   '';
 
   isUnix = r: r.to != null && lib.hasPrefix "unix://" r.to;
@@ -42,6 +50,7 @@ let
       pass_identity_headers = r.identityHeaders;
       remove_request_headers = [
         deviceCert.header
+        deviceTokenHeader
       ]
       ++ lib.optionals r.public [
         "Cookie"
@@ -80,7 +89,7 @@ let
       sub_policies = [
         {
           id = "devices";
-          name = "device certificate";
+          name = "device certificate or token";
           rego = [ (devicePolicy r.devices) ];
         }
       ];
@@ -183,8 +192,8 @@ in
               type = with lib.types; listOf str;
               default = [ ];
               description = ''
-                Devices from `polaris.services.caddy.deviceCert.fingerprints` allowed without SSO.
-                Only use on sites that `import device_cert` at the tls edge.
+                Devices allowed without SSO, by cert from `polaris.services.caddy.deviceCert.fingerprints`
+                (only on sites that `import device_cert` at the tls edge) or by token from device-tokens.nix in the secrets repo.
               '';
             };
           };
@@ -242,7 +251,8 @@ in
             "set either `group` or `public`" = r: r.public == (r.group == null);
             "`prefix` and `regex` are exclusive" = r: r.prefix == null || r.regex == null;
             "`regex` routes can't use a unix `to`" = r: !(isUnix r && r.regex != null);
-            "unknown device in `devices`" = r: lib.all (n: deviceCert.fingerprints ? ${n}) r.devices;
+            "unknown device in `devices`" =
+              r: lib.all (n: deviceCert.fingerprints ? ${n} || deviceTokens ? ${n}) r.devices;
           };
         in
         [
