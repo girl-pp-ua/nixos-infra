@@ -34,16 +34,28 @@ let
             "--mono-category"
             c
           ]) cfg.reconcile.monoCategories
+          ++ lib.optionals (cfg.reconcile.monoJarAccount != null) [
+            "--mono-jar-account"
+            cfg.reconcile.monoJarAccount
+          ]
         )
       } "$@" < ${secret}
   '';
 in
 {
-  options.polaris.services.firefly-iii.reconcile.monoCategories = lib.mkOption {
-    type = lib.types.listOf lib.types.str;
-    default = [ ];
-    internal = true;
-    description = "Monobank bot categories that mark a transfer, other bot rows never pair.";
+  options.polaris.services.firefly-iii.reconcile = {
+    monoCategories = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [ ];
+      internal = true;
+      description = "Monobank bot categories that mark a transfer, other bot rows never pair.";
+    };
+    monoJarAccount = lib.mkOption {
+      type = with lib.types; nullOr str;
+      default = null;
+      internal = true;
+      description = "Asset name of a monobank jar, `{}` is the jar title.";
+    };
   };
 
   config = lib.mkIf cfg.enabled-here {

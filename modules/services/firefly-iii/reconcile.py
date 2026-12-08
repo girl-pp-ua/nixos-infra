@@ -26,6 +26,11 @@ WINDOW = 4  # days between two banks booking the same move
 MONO = "monobank:"
 # the monobank bot's catch-all counterparties
 MONO_GENERIC = {"Uncategorized", "Uncategorized income"}
+# card side of a jar top-up/withdrawal, the jar's own statement leaves these out
+MONO_JAR = {
+    "withdrawal": re.compile(r"^Поповнення (?:банки )?«(.+)»$"),
+    "deposit": re.compile(r"^(?:Часткове )?зняття банки «(.+)»$", re.I),
+}
 
 
 def fmt(v):
@@ -75,7 +80,7 @@ class Api:
 
 
 class Book:
-    def __init__(self, api, since, conf, aliases, mono_categories):
+    def __init__(self, api, since, conf, aliases, mono_categories, mono_jar_account):
         self.accounts = {a["id"]: a["attributes"] for a in api.pages("/accounts?type=all")}
         self.groups = api.pages(f"/transactions?type=all&start={since}")
         self.selfs = [re.compile(h, re.I) for h in conf.get("self", [])]
@@ -94,6 +99,7 @@ class Book:
                 self.alias_ibans.setdefault(self.by_name[name], []).append(norm(iban))
         self.aliases = aliases
         self.mono_categories = set(mono_categories)
+        self.mono_jar_account = mono_jar_account
 
     def owner(self, aid, iban):
         if aid in self.aliases:
@@ -106,6 +112,11 @@ class Book:
             if cand in self.own:
                 return self.own[cand]
         return None
+
+    def jar(self, s):
+        m = self.mono_jar_account and s["external_id"].startswith(MONO) and MONO_JAR.get(s["type"])
+        m = m and m.match((s.get("description") or "").strip())
+        return m and self.by_name.get(self.mono_jar_account.format(m[1]))
 
     def name(self, aid):
         return self.accounts[aid]["name"] if aid else "?"
@@ -122,6 +133,11 @@ class Book:
                 continue
             src = self.owner(s["source_id"], s.get("source_iban"))
             dst = self.owner(s["destination_id"], s.get("destination_iban"))
+            jar = self.jar(s)
+            if jar and t == "withdrawal":
+                dst = jar
+            elif jar and t == "deposit":
+                src = jar
             cp = s["destination_name"] if t == "withdrawal" else s["source_name"]
             cp_iban = norm(s.get("destination_iban") if t == "withdrawal" else s.get("source_iban"))
             text = f"{cp}\n{s.get('description') or ''}"
@@ -354,6 +370,7 @@ def main():
     p.add_argument("--since", default=str(dt.date.today() - dt.timedelta(days=60)))
     p.add_argument("--config", help='json, - for stdin: {"self": [regex for your own name], "hints": [regex on counterparty or description], "aliases": {"<iban>": "<asset name>"}}')
     p.add_argument("--mono-category", action="append", default=[], help="monobank bot category of transfer mccs")
+    p.add_argument("--mono-jar-account", help="asset name of a monobank jar, {} is the jar title, e.g. 'Mono jar {}'")
     p.add_argument("-v", "--verbose", action="store_true", help="list legs that stay unpaired")
     p.add_argument("--alias", action="append", default=[], metavar="ACCOUNT_ID=ASSET_ID",
                    help="treat an expense/revenue account as one of the asset accounts")
@@ -364,7 +381,7 @@ def main():
         conf = json.load(sys.stdin if args.config == "-" else open(args.config))
     aliases = dict(a.split("=", 1) for a in args.alias)
 
-    book = lambda since: Book(api, since, conf, aliases, args.mono_category)
+    book = lambda since: Book(api, since, conf, aliases, args.mono_category, args.mono_jar_account)
     reconcile(api, book(args.since), args.verbose)
     # rows moved off the old counterparties, so look again
     fix_ibans(api, book(dt.date.today()))

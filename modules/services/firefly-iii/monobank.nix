@@ -119,7 +119,11 @@ in
     };
 
     environment.systemPackages = [ wrapper ];
-    polaris.services.firefly-iii.reconcile.monoCategories = [ transferCategory ];
+    polaris.services.firefly-iii.reconcile = {
+      monoCategories = [ transferCategory ];
+      # jars in the accounts secret are named like this
+      monoJarAccount = "Mono jar {}";
+    };
 
     users.users.${user} = {
       isSystemUser = true;
