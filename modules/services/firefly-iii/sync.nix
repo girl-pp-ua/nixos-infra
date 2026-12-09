@@ -68,6 +68,7 @@ in
         # pomerium-upstream owns the socket
         extraGroups = [ "pomerium-upstream" ];
         settings = {
+          state_key_file = secret "stateKey";
           web = {
             listen = "unix:${sock}";
             socket_group = "pomerium-upstream";
@@ -149,6 +150,7 @@ in
             "firefly-sync2/enableBanking/privateKey"
             "firefly-sync2/bunq/clientId"
             "firefly-sync2/bunq/clientSecret"
+            "firefly-sync2/stateKey"
           ]
           (_: {
             owner = config.services.firefly-sync2.user;
