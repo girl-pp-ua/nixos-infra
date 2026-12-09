@@ -198,7 +198,15 @@ in
               fi
               chown ${di.user} "$cfg"
               rc=0
-              ${runuser} -u ${di.user} -- ${php} ${di.package}/artisan importer:import "$cfg" || rc=$?
+              log=$RUNTIME_DIRECTORY/import-''${#seen[@]}.log
+              ${runuser} -u ${di.user} -- ${php} ${di.package}/artisan importer:import "$cfg" > "$log" 2>&1 || rc=$?
+              cat "$log"
+              # the window overlaps the last run, and rows it already has count as errors
+              if [ "$rc" -eq 1 ]; then
+                errors=$(grep -oP 'There are \K[0-9]+(?= error)' "$log" | tail -1)
+                dupes=$(grep -c '^Import index [0-9]*: \[a115\]' "$log" || true)
+                [ -n "$errors" ] && [ "$errors" -eq "$dupes" ] && rc=0
+              fi
               # 73 / 76: nothing new to import
               if [ "$rc" -ne 0 ] && [ "$rc" -ne 73 ] && [ "$rc" -ne 76 ]; then
                 echo "$bank: import failed ($rc), consent may have expired, authorize again in the importer" >&2

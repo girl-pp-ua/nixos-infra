@@ -17,7 +17,7 @@ import re
 import sys
 import urllib.error
 import urllib.request
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
 IBAN = re.compile(r"[A-Z]{2}\d{2}[A-Z0-9]{10,30}")
 # bank references like FX100012652, both legs of a pko currency exchange carry it
@@ -31,6 +31,11 @@ MONO_JAR = {
     "withdrawal": re.compile(r"^Поповнення (?:банки )?«(.+)»$"),
     "deposit": re.compile(r"^(?:Часткове )?зняття банки «(.+)»$", re.I),
 }
+# topping up monobank from a foreign card: the card is charged the uah amount plus 1.8%,
+# the payer's bank names that amount, monobank books the net one
+MONO_TOPUP = re.compile(r"^Від: MONOBANK$")
+MONO_TOPUP_PAID = re.compile(r"\bMONOBANK\b.*?(\d+\.\d{2}) UAH\b")
+MONO_TOPUP_FEE = Decimal("1.018")
 # wise books a move between its own balances on both with the same id
 WISE_MOVE = re.compile(r"^(BALANCE-\d+) (?:Moved |Spare change)")
 # money pushed in from a card, e.g. a pko PAYCARD-TRANSFER
@@ -128,6 +133,15 @@ class Book:
         m = m and m.match((s.get("description") or "").strip())
         return m and self.by_name.get(self.mono_jar_account.format(m[1]))
 
+    def topup_ref(self, s, desc):
+        if s["external_id"].startswith(MONO):
+            if s["type"] == "deposit" and MONO_TOPUP.match(desc) and s["currency_code"] == "UAH":
+                paid = (Decimal(s["amount"]) * MONO_TOPUP_FEE).quantize(Decimal("0.01"), ROUND_HALF_UP)
+                return {f"monotopup:{paid}"}
+        elif s["type"] == "withdrawal" and (m := MONO_TOPUP_PAID.search(desc)):
+            return {f"monotopup:{m[1]}"}
+        return set()
+
     def name(self, aid):
         return self.accounts[aid]["name"] if aid else "?"
 
@@ -153,10 +167,11 @@ class Book:
             desc = (s.get("description") or "").strip()
             text = f"{cp}\n{desc}"
             wise_move = WISE_MOVE.match(desc)
+            topup = self.topup_ref(s, desc)
             # card payments land on the same catch-all, only the transfer mccs count
             generic = (s["external_id"].startswith(MONO) and cp in MONO_GENERIC
                        and s.get("category_name") in self.mono_categories)
-            hinted = generic or bool(wise_move or WISE_TOPUP.match(desc)) or any(h.search(text) for h in self.hints)
+            hinted = generic or bool(wise_move or topup or WISE_TOPUP.match(desc)) or any(h.search(text) for h in self.hints)
             if t == "withdrawal" and self.accounts[s["source_id"]]["type"] != "asset":
                 continue
             if t == "deposit" and self.accounts[s["destination_id"]]["type"] != "asset":
@@ -183,7 +198,7 @@ class Book:
                 "amounts": amounts,
                 "ext": s["external_id"],
                 "ir": s.get("internal_reference") or "",
-                "refs": set(REF.findall(desc.upper())) | ({wise_move[1]} if wise_move else set()),
+                "refs": set(REF.findall(desc.upper())) | ({wise_move[1]} if wise_move else set()) | topup,
             })
         return out
 
