@@ -106,10 +106,10 @@ in
           }
           handle @admin {
             import pomerium_secure_external
-            reverse_proxy http://localhost:${toString config.services.immich.port}
+            reverse_proxy http://${config.services.immich.host}:${toString config.services.immich.port}
           }
 
-          reverse_proxy http://localhost:${toString config.services.immich.port}
+          reverse_proxy http://${config.services.immich.host}:${toString config.services.immich.port}
         '';
       };
     })
@@ -118,7 +118,7 @@ in
         enable = true;
         routes.immich-admin = {
           inherit (cfg) domain;
-          to = "http://localhost:${toString config.services.immich.port}";
+          to = "http://${config.services.immich.host}:${toString config.services.immich.port}";
           group = "immich.role.admin";
         };
       };
@@ -135,7 +135,8 @@ in
 
       services.immich = {
         enable = true;
-        host = "localhost";
+        # not localhost: node binds only ::1 for it, envoy (pomerium) then gets refused on 127.0.0.1
+        host = "127.0.0.1";
         inherit (cfg) port;
         accelerationDevices = [
           "/dev/dri/renderD128"
