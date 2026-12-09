@@ -20,7 +20,8 @@ let
       # ...force reload so redirect properly takes over
       #
       # immich (3.4) treats an admin as logged out if GET /api/admin/config fails on load,
-      # so fake an empty one while pomerium is 403ing it.
+      # so fake an empty one while pomerium refuses it: 403 from caddy for its sign-in redirect,
+      # or pomerium's own json 401 for fetches that accept json (immich's 401 has no request_id).
       # admin pages always reload (above), so they never see the fake
       script = ''
         document.addEventListener('click', (e) => {
@@ -34,7 +35,9 @@ let
           const req = input instanceof Request ? input : null;
           const url = new URL(req ? req.url : input, location.href);
           const method = (init?.method ?? req?.method ?? 'GET').toUpperCase();
-          if (res.status === 403 && method === 'GET' && url.pathname === '/api/admin/config') {
+          if (method !== 'GET' || url.pathname !== '/api/admin/config') return res;
+          const pomerium401 = res.status === 401 && await res.clone().json().then((b) => 'request_id' in b, () => false);
+          if (res.status === 403 || pomerium401) {
             return new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
           }
           return res;
