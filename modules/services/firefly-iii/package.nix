@@ -1,9 +1,9 @@
 {
   pkgs,
   lib,
-  importerUrl,
+  syncUrl,
 }:
-# adds an "import data" link to the importer under export in the sidebar, patches the remote user guard and /flush
+# adds an "import data" link to firefly-sync2 under export in the sidebar, patches the remote user guard and /flush
 lib.makeOverridable (
   args:
   let
@@ -12,11 +12,11 @@ lib.makeOverridable (
     exportItem = "<p>{{ __('firefly.export_data_menu') }}</p>";
     importItem = lib.concatStrings [
       "</a></li><li class=\"nav-item\">"
-      "<a href=\"${importerUrl}\" class=\"nav-link\">"
+      "<a href=\"${syncUrl}\" class=\"nav-link\">"
       "<em class=\"nav-icon bi bi-download\"></em><p>Import data</p>"
     ];
 
-    # passport's /oauth/authorize wants a StatefulGuard, so the importer's oauth login 500s.
+    # passport's /oauth/authorize wants a StatefulGuard, so firefly-sync2's oauth connect 500s.
     # https://github.com/firefly-iii/firefly-iii/issues/6619
     guard = "app/Support/Authentication/RemoteUserGuard.php";
     guardClass = "class RemoteUserGuard implements Guard\n{";

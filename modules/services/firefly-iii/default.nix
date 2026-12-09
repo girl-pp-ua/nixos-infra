@@ -29,9 +29,8 @@ let
 in
 {
   imports = [
-    ./data-importer.nix
     ./reconcile/reconcile.nix
-    ./monobank/monobank.nix
+    ./sync.nix
   ];
 
   options.polaris.services.firefly-iii = libx.placement lib config cfg // {
@@ -127,7 +126,7 @@ in
         enable = true;
         package = import ./package.nix {
           inherit pkgs lib;
-          importerUrl = "https://${cfg.importer.domain}/";
+          syncUrl = "https://${cfg.sync.domain}/";
         };
         poolConfig = common.caddyOwnsSocket;
         settings = {

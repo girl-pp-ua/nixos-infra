@@ -14,6 +14,10 @@
     devlootbox = {
       url = "git+file:./submodules/devlootbox";
     };
+    firefly-sync2 = {
+      url = "git+file:./submodules/firefly-sync2";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
 
     nix-secrets = {
       url = "github:unnamed-systems/nix-secrets";

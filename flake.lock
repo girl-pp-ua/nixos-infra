@@ -98,6 +98,26 @@
         "type": "github"
       }
     },
+    "firefly-sync2": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1796840587,
+        "narHash": "sha256-yGbBPPNZMCzpP8YdFeeCCwTABaCzbLeXusZIiof0XaI=",
+        "ref": "refs/heads/master",
+        "rev": "c8b04bb8c444db4e64b2a83c342c34f86148f588",
+        "revCount": 26,
+        "type": "git",
+        "url": "file:./submodules/firefly-sync2"
+      },
+      "original": {
+        "type": "git",
+        "url": "file:./submodules/firefly-sync2"
+      }
+    },
     "flake-compat": {
       "flake": false,
       "locked": {
@@ -471,6 +491,7 @@
         "deploy-rs": "deploy-rs",
         "devlootbox": "devlootbox",
         "dns": "dns",
+        "firefly-sync2": "firefly-sync2",
         "flake-parts": "flake-parts_2",
         "hydra": "hydra",
         "nc4nix": "nc4nix",
@@ -507,11 +528,11 @@
     "secrets": {
       "flake": false,
       "locked": {
-        "lastModified": 1796831029,
-        "narHash": "sha256-+zc7/NV3rp7T7yVzheDeCvWo2IqOYtGrv4g2mD1WKms=",
+        "lastModified": 1796841196,
+        "narHash": "sha256-gfdwUx1RFaUyagiFFmuWVSm9mcKa1xbRiwQSndv3FnA=",
         "ref": "refs/heads/master",
-        "rev": "474d4af712988e53102c762168a4de7d0c520071",
-        "revCount": 95,
+        "rev": "33c4c3ba46e622303fe8fd8ab8939d96d7f01d3e",
+        "revCount": 96,
         "type": "git",
         "url": "file:./submodules/secrets"
       },

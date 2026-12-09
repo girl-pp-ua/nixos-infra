@@ -38,7 +38,7 @@
     firefly-iii = {
       on = "dell-sv";
       edge = "astra";
-      monobank.enable = true;
+      sync.enable = true;
     };
     immich = {
       on = "dell-sv";
