@@ -30,8 +30,8 @@ in
 {
   imports = [
     ./data-importer.nix
-    ./monobank.nix
-    ./reconcile.nix
+    ./reconcile/reconcile.nix
+    ./monobank/monobank.nix
   ];
 
   options.polaris.services.firefly-iii = libx.placement lib config cfg // {

@@ -6,7 +6,7 @@
 }:
 let
   cfg = config.polaris.services.firefly-iii;
-  common = import ./common.nix { inherit config pkgs lib; };
+  common = import ../common.nix { inherit config pkgs lib; };
   lockDir = "/run/firefly-iii-reconcile";
   secret = config.security.nix-secrets.secrets."firefly-iii/reconcile".path;
 

@@ -7,7 +7,7 @@
 let
   cfg = config.polaris.services.firefly-iii;
   mcfg = cfg.monobank;
-  common = import ./common.nix { inherit config pkgs lib; };
+  common = import ../common.nix { inherit config pkgs lib; };
   user = "firefly-iii-monobank";
   stateDir = "/var/lib/firefly-iii-monobank";
   lockDir = "/run/firefly-iii-monobank";
