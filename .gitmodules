@@ -1,6 +1,6 @@
 [submodule "submodules/secrets"]
 	path = submodules/secrets
-	url = https://github.com/girl-pp-ua/secrets
+	url = https://git.lunya.cc/infra/secrets
 [submodule "submodules/devlootbox"]
 	path = submodules/devlootbox
 	url = https://github.com/ProjectLootBox/DevLootBox-bot

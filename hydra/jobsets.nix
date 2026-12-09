@@ -14,7 +14,7 @@ let
   };
 
   jobsets = {
-    build = flakeJobset "git+https://github.com/girl-pp-ua/nixos-infra?submodules=1" "master";
+    build = flakeJobset "git+https://git.lunya.cc/infra/nixos-infra?submodules=1" "master";
 
     # local clone bumped weekly by hydra-flake-update.service (modules/services/hydra.nix)
     flake-update =

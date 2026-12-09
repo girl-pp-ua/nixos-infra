@@ -274,7 +274,7 @@ in
       systemd.services.hydra-evaluator.serviceConfig.EnvironmentFile =
         config.security.nix-secrets.templates."hydra-git.env".path;
       security.nix-secrets.templates."hydra-git.env".content = libx.gitInsteadOfEnv {
-        "https://github.com/girl-pp-ua/secrets" = secrets'."ci/github/secrets_token".templateKey;
+        "https://git.lunya.cc/infra/secrets" = secrets'."ci/forgejo/secrets_token".templateKey;
         "https://github.com/ProjectLootBox/DevLootBox-bot" =
           secrets'."ci/github/devlootbox_token".templateKey;
       };
@@ -283,7 +283,7 @@ in
         displayName = "nixos-infra";
         spec = {
           file = "hydra/spec.json";
-          value = "https://github.com/girl-pp-ua/nixos-infra master";
+          value = "https://git.lunya.cc/infra/nixos-infra master";
         };
       };
 
@@ -333,10 +333,12 @@ in
         };
         script = ''
           repo=${flakeUpdateDir}/nixos-infra
-          [ -d "$repo/.git" ] || git clone --quiet https://github.com/girl-pp-ua/nixos-infra "$repo"
+          [ -d "$repo/.git" ] || git clone --quiet https://git.lunya.cc/infra/nixos-infra "$repo"
           cd "$repo"
+          git remote set-url origin https://git.lunya.cc/infra/nixos-infra
           git fetch --quiet origin master
           git checkout --quiet --force -B auto FETCH_HEAD
+          git submodule --quiet sync --recursive
           git submodule --quiet update --init --recursive
           nix --extra-experimental-features "nix-command flakes" flake update ${lib.escapeShellArgs flakeUpdateInputs}
           git add flake.lock
@@ -363,7 +365,7 @@ in
           owner = "hydra-www";
           group = "hydra";
         };
-        "ci/github/secrets_token" = { };
+        "ci/forgejo/secrets_token" = { };
         "ci/github/devlootbox_token" = { };
         "hydra/attic_token".generator.attic-token = {
           sub = "hydra";

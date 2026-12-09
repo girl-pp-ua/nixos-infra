@@ -12,7 +12,7 @@
   "inputs": {
     "src": {
       "type": "git",
-      "value": "https://github.com/girl-pp-ua/nixos-infra master",
+      "value": "https://git.lunya.cc/infra/nixos-infra master",
       "emailresponsible": false
     }
   }
