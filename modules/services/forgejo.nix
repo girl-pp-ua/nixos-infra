@@ -7,6 +7,7 @@
 }:
 let
   cfg = config.polaris.services.forgejo;
+  socket = "unix://${config.services.forgejo.settings.server.HTTP_ADDR}";
   idp = libx.idp {
     domain = config.polaris.services.kanidm.domain;
     inherit (cfg) client_id;
@@ -68,16 +69,10 @@ in
           }
           redir @kanidm_silent /user/oauth2/kanidm_internal
 
-          @admin path /admin /admin/* /api/v1/admin/*
-          handle @admin {
-            import pomerium_secure_external
-            reverse_proxy unix/${config.services.forgejo.settings.server.HTTP_ADDR}
-          }
-
-          # outside web traffic gets anubis'd
+          # outside web traffic gets anubis'd, anubis then hands it to pomerium
           @anubis {
             not client_ip ${lib.concatStringsSep " " config.polaris.trustedNetworks}
-            not path /api/* /login/oauth/* /.well-known/*
+            not path /api/* /login/oauth/* /.well-known/* /admin /admin/*
             not path_regexp ^/[^/]+/[^/]+/(info/refs|git-upload-pack|git-receive-pack|info/lfs/.*)$
           }
           handle @anubis {
@@ -86,6 +81,7 @@ in
             }
           }
 
+          import pomerium_secure_external
           reverse_proxy unix/${config.services.forgejo.settings.server.HTTP_ADDR}
         '';
       };
@@ -93,10 +89,26 @@ in
     (lib.mkIf cfg.enabled-here {
       polaris.services.pomerium = {
         enable = true;
-        routes.forgejo-admin = {
-          inherit (cfg) domain;
-          to = "unix://${config.services.forgejo.settings.server.HTTP_ADDR}";
-          group = "forgejo.admin";
+        routes = {
+          forgejo = {
+            inherit (cfg) domain;
+            to = socket;
+            public = true;
+            passCredentials = true;
+            timeout = "0s";
+          };
+          forgejo-admin = {
+            inherit (cfg) domain;
+            to = socket;
+            prefix = "/admin";
+            group = "forgejo.admin";
+          };
+          forgejo-api-admin = {
+            inherit (cfg) domain;
+            to = socket;
+            prefix = "/api/v1/admin/";
+            group = "forgejo.admin";
+          };
         };
       };
 
@@ -519,7 +531,7 @@ in
       ];
 
       services.anubis.instances.forgejo.settings = {
-        TARGET = "unix://${config.services.forgejo.settings.server.HTTP_ADDR}";
+        TARGET = "http://127.0.0.1:${toString config.polaris.services.pomerium.port}";
         SERVE_ROBOTS_TXT = true;
       };
       # to reach anubis' socket

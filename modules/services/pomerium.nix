@@ -52,7 +52,7 @@ let
         deviceCert.header
         deviceTokenHeader
       ]
-      ++ lib.optionals r.public [
+      ++ lib.optionals (r.public && !r.passCredentials) [
         "Cookie"
         "Authorization"
       ];
@@ -63,12 +63,15 @@ let
         regex
         to
         response
+        timeout
         ;
     }
     // (
       if r.public then
         {
           allow_public_unauthenticated_access = true;
+        }
+        // lib.optionalAttrs (!r.passCredentials) {
           set_response_headers = {
             X-Content-Type-Options = "nosniff";
             Referrer-Policy = "no-referrer";
@@ -149,7 +152,9 @@ in
       type = lib.types.attrsOf (
         lib.types.submodule {
           options = {
-            domain = lib.mkOption { type = lib.types.str; };
+            domain = lib.mkOption {
+              type = lib.types.str;
+            };
             prefix = lib.mkOption {
               type = with lib.types; nullOr str;
               default = null;
@@ -187,6 +192,17 @@ in
               type = lib.types.bool;
               default = false;
               description = "Allow unauthenticated access";
+            };
+            passCredentials = lib.mkOption {
+              type = lib.types.bool;
+              default = false;
+              description = "Keep upstream `Cookie`/`Authorization`/cache headers on public routes";
+            };
+            timeout = lib.mkOption {
+              type = with lib.types; nullOr str;
+              default = null;
+              example = "0s";
+              description = "Upstream request timeout, `0s` to disable";
             };
             devices = lib.mkOption {
               type = with lib.types; listOf str;
@@ -240,6 +256,7 @@ in
           checks = {
             "set exactly one of `to` or `response`" = r: (r.to == null) != (r.response == null);
             "set either `group` or `public`" = r: r.public == (r.group == null);
+            "`passCredentials` only applies to public routes" = r: r.public || !r.passCredentials;
             "`prefix` and `regex` are exclusive" = r: r.prefix == null || r.regex == null;
             "`regex` routes can't use a unix `to`" = r: !(isUnix r && r.regex != null);
             "unknown device in `devices`" =
