@@ -10,7 +10,8 @@ let
   scfg = cfg.sync;
   common = import ./common.nix { inherit config pkgs lib; };
   sock = "/run/firefly-sync2/web.sock";
-  eb = name: config.security.nix-secrets.secrets."firefly-sync2/enableBanking/${name}".path;
+  secret = name: config.security.nix-secrets.secrets."firefly-sync2/${name}".path;
+  eb = name: secret "enableBanking/${name}";
 in
 {
   imports = [ inputs.firefly-sync2.nixosModules.default ];
@@ -99,6 +100,10 @@ in
             {
               name = "bunq";
               type = "bunq";
+              settings.oauth = {
+                client_id_file = secret "bunq/clientId";
+                client_secret_file = secret "bunq/clientSecret";
+              };
             }
             {
               name = "files";
@@ -142,6 +147,8 @@ in
           [
             "firefly-sync2/enableBanking/appId"
             "firefly-sync2/enableBanking/privateKey"
+            "firefly-sync2/bunq/clientId"
+            "firefly-sync2/bunq/clientSecret"
           ]
           (_: {
             owner = config.services.firefly-sync2.user;
