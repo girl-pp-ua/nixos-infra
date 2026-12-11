@@ -1,7 +1,12 @@
 #   edge:   `domain` over tls on `edge`, reverse proxies to the origin
 #   origin: `http://domain` on `on`'s internal addresses, serves the app
 #           (on `originPort` when edge and origin share a host)
-{ config, lib, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 let
   cfg = config.polaris.services.caddy;
   inherit (config.networking) hostName;
@@ -109,6 +114,61 @@ let
       ) sites
     );
 
+  dns = config.polaris.services.dns-server;
+  zoneOf = fqdn: lib.findFirst (zone: lib.hasSuffix ".${zone}" fqdn) null (lib.attrNames dns.zones);
+  nameServers =
+    zone: map (ns: if lib.hasSuffix "." ns then ns else "${ns}.${zone}.") (dns.zones.${zone}.NS or [ ]);
+  # public names this host gets certs for, with the CNAME target they should have
+  tlsNames = lib.filterAttrs (name: _: zoneOf name != null) (
+    lib.mergeAttrsList (
+      map (site: lib.genAttrs ([ site.domain ] ++ site.aliases) (_: publicTarget site.edge)) (
+        lib.filter (site: site.edge == hostName && site.dns) sites
+      )
+    )
+    // lib.mapAttrs (_: r: publicTarget r.on) (lib.filterAttrs (_: r: r.on == hostName) redirects)
+  );
+  # certmagic backs off for up to hours after a name fails to resolve, a reload starts it over
+  awaitDns = pkgs.writeShellScript "caddy-await-dns" ''
+    PATH=${
+      lib.makeBinPath [
+        pkgs.dig
+        pkgs.systemd
+        pkgs.coreutils
+      ]
+    }
+    declare -A want=(${lib.concatStrings (lib.mapAttrsToList (n: t: "[${n}]=${t} ") tlsNames)})
+    declare -A ns=(${
+      lib.concatStrings (
+        lib.mapAttrsToList (n: _: "[${n}]='${toString (nameServers (zoneOf n))}' ") tlsNames
+      )
+    })
+    published() {
+      for server in ''${ns[$1]}; do
+        [ "$(dig +short +norecurse +time=3 +tries=2 "@$server" "$1" CNAME)" = "''${want[$1]}" ] || return 1
+      done
+    }
+    missing=()
+    for name in "''${!want[@]}"; do
+      published "$name" || missing+=("$name")
+    done
+    [ ''${#missing[@]} -eq 0 ] && exit 0
+    echo "waiting for ''${missing[*]}"
+    for _ in $(seq 720); do
+      sleep 30
+      left=()
+      for name in "''${missing[@]}"; do
+        published "$name" || left+=("$name")
+      done
+      if [ ''${#left[@]} -lt ''${#missing[@]} ]; then
+        echo "published, reloading caddy"
+        systemctl reload caddy
+      fi
+      missing=("''${left[@]}")
+      [ ''${#missing[@]} -eq 0 ] && exit 0
+    done
+    echo "gave up on ''${missing[*]}"
+  '';
+
   edgeVhost = site: {
     serverAliases = site.aliases;
     extraConfig = ''
@@ -179,6 +239,17 @@ in
         }
       ) redirects
     );
+
+    systemd.services.caddy-await-dns = lib.mkIf (config.services.caddy.enable && tlsNames != { }) {
+      description = "Reload caddy once new names resolve";
+      after = [ "caddy.service" ];
+      requires = [ "caddy.service" ];
+      wantedBy = [ "multi-user.target" ];
+      serviceConfig = {
+        Type = "exec";
+        ExecStart = awaitDns;
+      };
+    };
 
     polaris.services.dns-server.cnames = lib.mkMerge (
       map (
