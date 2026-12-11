@@ -105,11 +105,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797015116,
-        "narHash": "sha256-odneP1AMNAUWsma4NacDAzBhRND19iSN4arb37qYSpA=",
-        "ref": "fb5b959819fa308661b29a0699fd2ac5b97defdc",
-        "rev": "fb5b959819fa308661b29a0699fd2ac5b97defdc",
-        "revCount": 36,
+        "lastModified": 1797015675,
+        "narHash": "sha256-V9b/wqeso/ct6c/4bIYmSgTR1c5dQ9tBF8YikSFWgXk=",
+        "ref": "0a54551da733485e255487d4a8edbc9a19d72fbb",
+        "rev": "0a54551da733485e255487d4a8edbc9a19d72fbb",
+        "revCount": 37,
         "type": "git",
         "url": "file:./submodules/firefly-sync2"
       },
