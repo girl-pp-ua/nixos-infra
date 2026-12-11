@@ -26,11 +26,13 @@ let
     enable_external_map = true;
     allow_webhooks = true;
   };
+
+  dbName = "firefly-iii";
 in
 {
   imports = [
-    ./reconcile/reconcile.nix
-    ./sync.nix
+    ./sync2.nix
+    ./pico
   ];
 
   options.polaris.services.firefly-iii = libx.placement lib config cfg // {
@@ -126,7 +128,17 @@ in
         enable = true;
         package = import ./package.nix {
           inherit pkgs lib;
-          syncUrl = "https://${cfg.sync.domain}/";
+          sidebarLinks =
+            lib.optional cfg.sync2.enable {
+              icon = "bi-arrow-repeat";
+              text = "Sync data";
+              url = "https://${cfg.sync2.domain}/";
+            }
+            ++ lib.optional cfg.pico.enable {
+              icon = "bi-phone";
+              text = "Pico";
+              inherit (cfg.pico) url;
+            };
         };
         poolConfig = common.caddyOwnsSocket;
         settings = {
@@ -136,8 +148,8 @@ in
           COOKIE_SECURE = true;
 
           DB_CONNECTION = "pgsql";
-          DB_DATABASE = "firefly-iii";
-          DB_USERNAME = "firefly-iii";
+          DB_DATABASE = dbName;
+          DB_USERNAME = dbName;
 
           AUTHENTICATION_GUARD = "remote_user_guard";
           AUTHENTICATION_GUARD_HEADER = "HTTP_${
@@ -197,10 +209,10 @@ in
 
       services.postgresql = {
         enable = true;
-        ensureDatabases = [ "firefly-iii" ];
+        ensureDatabases = [ dbName ];
         ensureUsers = [
           {
-            name = "firefly-iii";
+            name = dbName;
             ensureDBOwnership = true;
           }
         ];
@@ -208,7 +220,7 @@ in
 
       polaris.backup2 = {
         paths = [ ff.dataDir ];
-        postgresql.databases = [ "firefly-iii" ];
+        postgresql.databases = [ dbName ];
       };
 
       security.nix-secrets.secrets."firefly-iii/appKey" = {

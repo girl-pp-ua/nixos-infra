@@ -7,16 +7,18 @@
 }:
 let
   cfg = config.polaris.services.firefly-iii;
-  scfg = cfg.sync;
+  scfg = cfg.sync2;
   common = import ./common.nix { inherit config pkgs lib; };
   sock = "/run/firefly-sync2/web.sock";
   secret = name: config.security.nix-secrets.secrets."firefly-sync2/${name}".path;
   eb = name: secret "enableBanking/${name}";
 in
 {
-  imports = [ inputs.firefly-sync2.nixosModules.default ];
+  imports = [
+    inputs.firefly-sync2.nixosModules.default
+  ];
 
-  options.polaris.services.firefly-iii.sync = {
+  options.polaris.services.firefly-iii.sync2 = {
     enable = lib.mkEnableOption "firefly-sync2 next to firefly";
     domain = lib.mkOption {
       type = lib.types.str;

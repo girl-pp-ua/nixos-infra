@@ -38,7 +38,8 @@
     firefly-iii = {
       on = "dell-sv";
       edge = "astra";
-      sync.enable = true;
+      sync2.enable = true;
+      pico.enable = true;
     };
     immich = {
       on = "dell-sv";

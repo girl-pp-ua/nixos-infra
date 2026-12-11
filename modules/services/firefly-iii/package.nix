@@ -1,20 +1,24 @@
 {
   pkgs,
   lib,
-  syncUrl,
+  sidebarLinks ? [ ],
 }:
-# adds an "import data" link to firefly-sync2 under export in the sidebar, patches the remote user guard and /flush
+# sidebarLinks: [ { icon = "bi-download"; text = "Import data"; url = "..."; } ] etc.
+# also patches the remote user guard and /flush
 lib.makeOverridable (
   args:
   let
     base = pkgs.firefly-iii.override args;
     sidebar = "resources/views/components/layout/sidebar.blade.php";
     exportItem = "<p>{{ __('firefly.export_data_menu') }}</p>";
-    importItem = lib.concatStrings [
-      "</a></li><li class=\"nav-item\">"
-      "<a href=\"${syncUrl}\" class=\"nav-link\">"
-      "<em class=\"nav-icon bi bi-download\"></em><p>Import data</p>"
-    ];
+
+    # closes the export <a>/<li>, the original closing tags then close the last link
+    linkItems =
+      "</a></li><li class=\"nav-item\"><hr class=\"mx-3 my-2\"></li><li class=\"nav-item\">"
+      + lib.concatMapStringsSep "</a></li><li class=\"nav-item\">" (
+        l:
+        "<a href=\"${l.url}\" class=\"nav-link\"><em class=\"nav-icon bi ${l.icon}\"></em><p>${l.text}</p>"
+      ) sidebarLinks;
 
     # passport's /oauth/authorize wants a StatefulGuard, so firefly-sync2's oauth connect 500s.
     # https://github.com/firefly-iii/firefly-iii/issues/6619
@@ -52,9 +56,11 @@ lib.makeOverridable (
         cp $f $out/$f
       done
       popd
-      rm $out/${sidebar}
-      substitute ${base}/${sidebar} $out/${sidebar} \
-        --replace-fail ${lib.escapeShellArg exportItem} ${lib.escapeShellArg (exportItem + importItem)}
+      ${lib.optionalString (sidebarLinks != [ ]) ''
+        rm $out/${sidebar}
+        substitute ${base}/${sidebar} $out/${sidebar} \
+          --replace-fail ${lib.escapeShellArg exportItem} ${lib.escapeShellArg (exportItem + linkItems)}
+      ''}
       rm $out/${guard}
       substitute ${base}/${guard} $out/${guard} \
         --replace-fail "$(printf ${lib.escapeShellArg guardClass})" ${lib.escapeShellArg guardPatched}
