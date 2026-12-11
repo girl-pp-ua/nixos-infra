@@ -406,6 +406,14 @@ in
       systemd.services.home-assistant.path = [
         pkgs.openssl
       ];
+      # the anthropic integration has no url option, its sdk reads this
+      systemd.services.home-assistant.environment =
+        let
+          gateway = config.polaris.services.llms.claude-gateway;
+        in
+        lib.mkIf (gateway.enable && lib.elem config.networking.hostName gateway.clients) {
+          ANTHROPIC_BASE_URL = gateway.localUrl;
+        };
       # no restartUnits in nix-secrets, the .enc file changes along with the secret
       systemd.services.home-assistant.restartTriggers =
         lib.mapAttrsToList

@@ -14,6 +14,7 @@ let
   php = "${pkg.phpPackage}/bin/php";
   sock = "${common.upstreamDir}/firefly-pico.sock";
   appKey = config.security.nix-secrets.secrets."firefly-pico/appKey".path;
+  gateway = config.polaris.services.llms.claude-gateway;
 
   env = {
     APP_ENV = "production";
@@ -30,6 +31,10 @@ let
     CACHE_STORE = "file";
     SESSION_DRIVER = "file";
     LOG_CHANNEL = "stderr";
+  }
+  // lib.optionalAttrs (gateway.enable && lib.elem config.networking.hostName gateway.clients) {
+    ASSISTANT_LLM_ENDPOINT = "${gateway.localUrl}/v1/chat/completions";
+    ASSISTANT_LLM_MODEL = "claude-sonnet-5-5";
   };
   exportEnv = lib.concatStrings (
     lib.mapAttrsToList (n: v: "export ${n}=${lib.escapeShellArg v}\n") env

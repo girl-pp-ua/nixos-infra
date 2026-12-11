@@ -63,6 +63,10 @@
     # amoeba
     bookorbit.on = "amoeba";
     karakeep.on = "amoeba";
+    llms.claude-gateway = {
+      on = "amoeba";
+      clients = [ "dell-sv" ];
+    };
     attic.on = "amoeba";
     monitoring.server.on = "amoeba";
     gatus.snapshot.renderer = "amoeba";

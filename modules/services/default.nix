@@ -18,6 +18,7 @@
     ./karakeep
     ./kanidm.nix
     ./legacy01
+    ./llms
     ./minecraft-servers
     ./monitoring
     ./ntfy.nix

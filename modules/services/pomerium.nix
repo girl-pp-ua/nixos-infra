@@ -85,6 +85,9 @@ let
           ];
         }
     )
+    // lib.optionalAttrs (r.idleTimeout != null) {
+      idle_timeout = r.idleTimeout;
+    }
     // lib.optionalAttrs (isUnix r) {
       prefix_rewrite = if r.prefix != null then r.prefix else "/";
     }
@@ -203,6 +206,12 @@ in
               default = null;
               example = "0s";
               description = "Upstream request timeout, `0s` to disable";
+            };
+            idleTimeout = lib.mkOption {
+              type = with lib.types; nullOr str;
+              default = null;
+              example = "0s";
+              description = "How long a request may go without any bytes either way, `0s` to disable";
             };
             devices = lib.mkOption {
               type = with lib.types; listOf str;
