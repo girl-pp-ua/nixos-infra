@@ -2,6 +2,9 @@
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
     nixpkgs-stable.url = "github:NixOS/nixpkgs/nixos-26.05";
+    # home-assistant 2026.12.2 (security fix);
+    # TODO: drop this when its in unstable
+    nixpkgs-ha.url = "github:NixOS/nixpkgs/fe74d59ff412b78c1d92b025ab83a21b3ca4ec80";
 
     flake-parts.url = "github:hercules-ci/flake-parts";
     systems.url = "github:nix-systems/default";

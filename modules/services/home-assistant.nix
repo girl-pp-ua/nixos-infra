@@ -3,6 +3,7 @@
   pkgs,
   lib,
   libx,
+  inputs,
   ...
 }:
 let
@@ -402,6 +403,28 @@ in
           "script ui" = "!include scripts.yaml";
         };
       };
+
+      nixpkgs.overlays = [
+        # https://www.home-assistant.io/blog/2026/12/11/critical-security-update-in-home-assistant-2026-12-2/
+        (
+          final: prev:
+          let
+            ha = import inputs.nixpkgs-ha {
+              inherit (final.stdenv.hostPlatform) system;
+              inherit (config.nixpkgs) config;
+            };
+            # the attrs have to exist either way, an overlay's names can't depend on prev
+            pick =
+              name: if lib.versionOlder prev.home-assistant.version "2026.12.2" then ha.${name} else prev.${name};
+          in
+          lib.genAttrs [
+            "home-assistant"
+            "home-assistant-custom-components"
+            "home-assistant-custom-lovelace-modules"
+            "buildHomeAssistantComponent"
+          ] pick
+        )
+      ];
 
       systemd.services.home-assistant.path = [
         pkgs.openssl
