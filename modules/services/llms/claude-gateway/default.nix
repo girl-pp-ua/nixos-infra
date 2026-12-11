@@ -13,6 +13,7 @@ let
   sock = "/run/claude-gateway/sock";
   secrets = config.security.nix-secrets;
   inherit (config.networking) hostName;
+  inherit (config.polaris) hosts;
   paths = "/v1/messages /v1/chat/completions /v1/models /v1/models/*";
 in
 {
@@ -165,17 +166,37 @@ in
             "@system-service"
             "~@privileged"
           ];
-          # only the internet, nothing on the lan or tailnet
-          IPAddressDeny = [
-            "10.0.0.0/8"
-            "100.64.0.0/10"
-            "172.16.0.0/12"
-            "192.168.0.0/16"
-            "169.254.0.0/16"
-            "fc00::/7"
-            "fe80::/10"
-          ];
-          IPAddressAllow = "localhost";
+          # only the internet
+          IPAddressDeny =
+            let
+              v4 = [
+                "0.0.0.0/8"
+                "10.0.0.0/8"
+                "100.64.0.0/10"
+                "127.0.0.0/8"
+                "169.254.0.0/16"
+                "172.16.0.0/12"
+                "192.168.0.0/16"
+                "${hosts.${hostName}.public.ipv4}/32"
+              ];
+              #... and over a ipv6 DS socket
+              mapped = map (
+                cidr:
+                let
+                  parts = lib.splitString "/" cidr;
+                in
+                "::ffff:${lib.head parts}/${toString (96 + lib.toInt (lib.last parts))}"
+              ) v4;
+            in
+            v4
+            ++ mapped
+            ++ [
+              "::/128"
+              "::1/128"
+              "fc00::/7"
+              "fe80::/10"
+              "${hosts.${hostName}.public.ipv6}/128"
+            ];
         };
       };
     })

@@ -54,9 +54,9 @@ where they conflict with the defaults here, they win.
 
 Tools:
 - You have no tools of your own: no terminal, files or browser. The only tools are the ones listed with this request, \
-if any. The app runs them, except WebSearch, which runs right away and returns its results in this same turn. \
+if any. The app runs them, except WebSearch and WebFetch, which run right away and return their results in this same turn. \
 The app's tools are listed to you with an mcp__t__ prefix; the transcript names them without it, \
-and calls the search tool web_search.
+and calls WebSearch web_search and WebFetch web_fetch.
 - Call a tool when the reply needs information or an action it provides. Make independent calls together in one turn. \
 A call to an app tool returns in a later request, so make calls that depend on its result after that result is in.
 - Never invent a tool result or say an action happened unless a <tool_result> shows it. \
@@ -77,7 +77,7 @@ ERROR_TYPES = {
 }
 OPENAI_FINISH = {"tool_use": "tool_calls", "max_tokens": "length", "refusal": "content_filter"}
 # server tools that would run here (or in a container we don't have)
-UNSUPPORTED_TOOLS = ("web_fetch", "code_execution", "bash", "text_editor", "computer", "memory", "tool_search", "mcp")
+UNSUPPORTED_TOOLS = ("code_execution", "bash", "text_editor", "computer", "memory", "mcp")
 
 log = logging.getLogger("claude-gateway")
 
@@ -120,7 +120,7 @@ class Transcript:
     """The whole conversation as one cli user message: tagged entries, images and documents in place."""
 
     def __init__(self):
-        self.system, self.blocks, self.last_reply = [], [{"type": "text", "text": "<transcript>\n"}], 0
+        self.system, self.blocks = [], [{"type": "text", "text": "<transcript>\n"}]
 
     def started(self):
         return len(self.blocks) > 1
@@ -132,20 +132,16 @@ class Transcript:
         self.blocks.append(block)
 
     def reply(self, parts):
-        self.last_reply = len(self.blocks)
         self.add("<assistant>\n" + "\n".join(parts) + "\n</assistant>")
 
     def finish(self, last_is_result, rules):
         if not self.started():
             raise bad("messages has no user, assistant or tool message")
-        # two breakpoints: where the request that produced the last assistant turn ended (a read, it was
-        # written then), and the new end (a write for the next turn). the api only looks ~20 blocks back
-        # from a breakpoint, so a turn that adds many tool results or images would miss with just the last.
-        cache = {"type": "ephemeral", "ttl": CACHE_TTL}
+        # the api takes 4 breakpoints and the cli sets 3 (its system blocks and the environment message it
+        # appends), so one here: the end of the transcript, written for the next turn, which finds it by
+        # looking back from its own end. that only reaches ~20 blocks, so a turn adding more misses once
         blocks = [dict(b) for b in self.blocks]
-        blocks[-1]["cache_control"] = cache
-        if self.last_reply > 1:
-            blocks[self.last_reply - 1]["cache_control"] = cache
+        blocks[-1]["cache_control"] = {"type": "ephemeral", "ttl": CACHE_TTL}
         if last_is_result:
             closing = "The tool results at the end are new. Continue the assistant's turn from there."
         else:
@@ -166,6 +162,15 @@ def tool_result_entry(tool_id, text, error=False):
 def search_result_text(block):
     body = "\n".join(str(c.get("text") or "") for c in block.get("content") or [] if isinstance(c, dict))
     return f"{block.get('title', '')} <{block.get('source', '')}>\n{body}"
+
+
+def fetch_result_text(content):
+    if not isinstance(content, dict):
+        return ""
+    if content.get("type") == "web_fetch_tool_result_error":
+        return f"fetch failed: {content.get('error_code', 'unknown error')}"
+    source = (content.get("content") or {}).get("source") or {}
+    return f"{content.get('url', '')}\n{source.get('data', '') if source.get('type') == 'text' else ''}"
 
 
 def stop_list(value, where):
@@ -246,6 +251,8 @@ def from_anthropic(body):
                     parts.append(tool_call_entry(b.get("id"), b.get("name"), b.get("input")))
                 elif kind == "web_search_tool_result":
                     parts.append(tool_result_entry(b.get("tool_use_id"), search_results_text(b.get("content"))))
+                elif kind == "web_fetch_tool_result":
+                    parts.append(tool_result_entry(b.get("tool_use_id"), fetch_result_text(b.get("content"))))
                 # thinking blocks are dropped: a replayed signature means nothing to the cli's own session
             t.reply(parts)
             continue
@@ -270,15 +277,21 @@ def from_anthropic(body):
         raise bad("This model does not support assistant message prefill. The conversation must end with a user message.")
     last_is_result = any(b.get("type") == "tool_result" for b in last["content"])
 
-    tools, search = [], None
+    tools, search, fetch = [], None, None
     for tool in body.get("tools") or []:
         if not isinstance(tool, dict):
             raise bad("tools: entries must be objects")
         kind = tool.get("type") or "custom"
         if kind.startswith("web_search_"):
             search = tool
+        elif kind.startswith("web_fetch_"):
+            fetch = tool
+        elif kind.startswith("tool_search_tool_"):
+            # tool search saves loading every tool up front. the model gets all of them here,
+            # defer_loading or not, and the client sees the same tool_use calls either way
+            continue
         elif kind.startswith(UNSUPPORTED_TOOLS):
-            raise bad(f"tools: {kind} isn't supported by this gateway, only custom tools and web_search")
+            raise bad(f"tools: {kind} isn't supported by this gateway, only custom tools, web_search, web_fetch and tool_search")
         elif kind == "custom":
             tools.append((tool.get("name"), tool.get("description"), tool.get("input_schema")))
         else:
@@ -308,6 +321,7 @@ def from_anthropic(body):
         "effort": config.get("effort"),
         "tools": tools,
         "search": search,
+        "fetch": fetch,
         "choice": forced or kinds.get(choice.get("type")),
         "single": bool(choice.get("disable_parallel_tool_use")),
         "schema": json_schema(fmt.get("schema"), "output_config.format.schema") if fmt.get("type") == "json_schema" else None,
@@ -418,6 +432,7 @@ def from_openai(body):
         "effort": effort,
         "tools": tools,
         "search": None,
+        "fetch": None,
         "choice": forced or choice or "auto",
         "single": body.get("parallel_tool_calls") is False,
         "schema": schema,
@@ -485,6 +500,46 @@ def search_rules(search):
     return rules
 
 
+# a cli permission rule, WebFetch(domain:<d>)
+DOMAIN_RE = re.compile(r"[A-Za-z0-9.-]{1,253}")
+
+
+def fetch_rules(fetch):
+    rules = ["Use WebFetch when the reply needs the content of a specific web page."]
+    if fetch.get("max_uses"):
+        rules.append(f"Fetch at most {int(fetch['max_uses'])} pages in this turn.")
+    for key in ("allowed_domains", "blocked_domains"):
+        for d in fetch.get(key) or []:
+            if not isinstance(d, str) or not DOMAIN_RE.fullmatch(d):
+                raise bad(f"web_fetch {key}: {d!r} is not a domain")
+    # the cli refuses the rest as a permission the user could grant, which nobody can here
+    if fetch.get("allowed_domains"):
+        rules.append(f"WebFetch only works for: {', '.join(fetch['allowed_domains'])}. Other sites are refused.")
+    if fetch.get("blocked_domains"):
+        rules.append(f"WebFetch refuses: {', '.join(fetch['blocked_domains'])}.")
+    return rules
+
+
+def parse_fetch(result, fetch, n, url):
+    """WebFetch's tool_result -> web_fetch_tool_result content, for the nth fetch. WebFetch answers
+    with what a small model read off the page, that stands in for the document."""
+    if fetch.get("max_uses") and n > int(fetch["max_uses"]):
+        return {"type": "web_fetch_tool_result_error", "error_code": "max_uses_exceeded"}
+    content = result.get("content")
+    if isinstance(content, list):
+        content = "\n".join(b.get("text", "") for b in content if isinstance(b, dict))
+    content = str(content or "")
+    if result.get("is_error"):
+        # a domain outside the permission rules comes back as a denial
+        allowed = "permission" not in content.lower()
+        return {"type": "web_fetch_tool_result_error", "error_code": "url_not_accessible" if allowed else "url_not_allowed"}
+    return {
+        "type": "web_fetch_result", "url": url or "",
+        "retrieved_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "content": {"type": "document", "source": {"type": "text", "media_type": "text/plain", "data": content}},
+    }
+
+
 def claude_env(max_tokens):
     """Only what the cli needs: the token, a home, tls roots."""
     keep = ("CLAUDE_CODE_OAUTH_TOKEN", "HOME", "PATH", "LANG", "TZ", "SSL_CERT_FILE", "NIX_SSL_CERT_FILE")
@@ -533,9 +588,11 @@ async def run(spec, retry=False):
     if effort is not None and effort not in EFFORTS:
         raise bad(f"effort must be one of {', '.join(EFFORTS)}")
     tools, names, rules = mcp_tools(spec)
-    search = spec["search"]
+    search, fetch = spec["search"], spec["fetch"]
     if search:
         rules += search_rules(search)
+    if fetch:
+        rules += fetch_rules(fetch)
     if retry:
         rules.append("Your previous reply to this request didn't call a tool. This time you MUST call one.")
     system, blocks = spec["transcript"].finish(spec["last_is_result"], rules)
@@ -551,7 +608,9 @@ async def run(spec, retry=False):
         args = [
             *("-p", "--verbose", "--input-format", "stream-json", "--output-format", "stream-json"),
             *("--include-partial-messages", "--no-session-persistence", "--disable-slash-commands"),
-            *("--restricted", "--tools", "WebSearch" if search else "", "--strict-mcp-config"),
+            *("--restricted", "--strict-mcp-config"),
+            # WebSearch runs at anthropic, WebFetch here
+            *("--tools", ",".join(t for t, on in (("WebSearch", search), ("WebFetch", fetch)) if on)),
             *("--system-prompt-file", prompt_file, "--model", model),
         ]
         if effort:
@@ -562,6 +621,11 @@ async def run(spec, retry=False):
             # the cli adds a StructuredOutput tool, validates its input and has the model retry
             args += ["--json-schema", json.dumps(spec["schema"])]
         allowed = ["WebSearch"] if search else []
+        if fetch:
+            # cli permission rules, a fetch outside them is denied
+            allowed += [f"WebFetch(domain:{d})" for d in fetch.get("allowed_domains") or []] or ["WebFetch"]
+            if fetch.get("blocked_domains"):
+                args += ["--disallowedTools", ",".join(f"WebFetch(domain:{d})" for d in fetch["blocked_domains"])]
         if tools:
             tools_file, mcp_file = os.path.join(tmp, "tools.json"), os.path.join(tmp, "mcp.json")
             with open(tools_file, "w") as f:
@@ -609,13 +673,14 @@ async def run(spec, retry=False):
 async def merge(lines, names, model, spec):
     """CLI stream-json -> the events of one message.
 
-    WebSearch and StructuredOutput run inside the cli, so one reply can span several cli messages:
-    they become one, searches as server_tool_use and web_search_tool_result blocks like the api has
-    them, structured output as the text block it is in the api. The reply ends at the first message
-    that calls an app tool (once its searches are back), at accepted structured output, or at the
-    first message that calls nothing.
+    WebSearch, WebFetch and StructuredOutput run inside the cli, so one reply can span several cli
+    messages: they become one, searches and fetches as server_tool_use and web_*_tool_result blocks
+    like the api has them, structured output as the text block it is in the api. The reply ends at
+    the first message that calls an app tool (once its searches and fetches are back), at accepted
+    structured output, or at the first message that calls nothing.
     """
-    search = spec["search"] or {}
+    search, fetch = spec["search"] or {}, spec["fetch"] or {}
+    fetches, fetch_input, fetch_urls = 0, {}, {}
     index, mapped, omitted, structured, by_index = 0, {}, set(), {}, {}
     usage = {"input_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "output_tokens": 0}
     searches, pending, app_calls, stop, out, started = 0, {}, False, None, 0, False
@@ -635,7 +700,7 @@ async def merge(lines, names, model, spec):
 
     def finish():
         reason = "tool_use" if app_calls else stop or "end_turn"
-        final = {**usage, "server_tool_use": {"web_search_requests": searches}}
+        final = {**usage, "server_tool_use": {"web_search_requests": searches, "web_fetch_requests": fetches}}
         return [
             {"type": "message_delta", "delta": {"stop_reason": reason, "stop_sequence": None}, "usage": final},
             {"type": "message_stop"},
@@ -664,9 +729,13 @@ async def merge(lines, names, model, spec):
             for b in (m.get("message") or {}).get("content") or []:
                 tool_id = b.get("tool_use_id") if isinstance(b, dict) else None
                 if tool_id in pending:
-                    server_id, n = pending.pop(tool_id)
-                    block = {"type": "web_search_tool_result", "tool_use_id": server_id,
-                             "content": parse_search(b.get("content"), search, n)}
+                    tool, server_id, n = pending.pop(tool_id)
+                    if tool == "search":
+                        block = {"type": "web_search_tool_result", "tool_use_id": server_id,
+                                 "content": parse_search(b.get("content"), search, n)}
+                    else:
+                        block = {"type": "web_fetch_tool_result", "tool_use_id": server_id,
+                                 "content": parse_fetch(b, fetch, n, fetch_urls.get(server_id))}
                     yield {"type": "content_block_start", "index": index, "content_block": block}
                     yield {"type": "content_block_stop", "index": index}
                     index += 1
@@ -695,7 +764,7 @@ async def merge(lines, names, model, spec):
             msg = ev.get("message") or {}
             for key in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"):
                 usage[key] += (msg.get("usage") or {}).get(key) or 0
-            mapped, by_index, out, stop = {}, {}, 0, None
+            mapped, by_index, fetch_input, out, stop = {}, {}, {}, 0, None
             if not started:
                 started = True
                 yield {"type": "message_start", "message": {
@@ -716,8 +785,18 @@ async def merge(lines, names, model, spec):
                 elif name == "WebSearch":
                     server_id = "srvtoolu_" + str(block.get("id", "")).removeprefix("toolu_")
                     searches += 1
-                    pending[block.get("id")] = (server_id, searches)
+                    pending[block.get("id")] = ("search", server_id, searches)
                     block = {"type": "server_tool_use", "id": server_id, "name": "web_search", "input": {}}
+                elif name == "WebFetch":
+                    server_id = "srvtoolu_" + str(block.get("id", "")).removeprefix("toolu_")
+                    fetches += 1
+                    pending[block.get("id")] = ("fetch", server_id, fetches)
+                    # its input also has a prompt for the page reader, held back to pass on only the url
+                    fetch_input[ev.get("index")] = [index, server_id, ""]
+                    block = {"type": "server_tool_use", "id": server_id, "name": "web_fetch", "input": {}}
+                    yield {"type": "content_block_start", "index": index, "content_block": block}
+                    index += 1
+                    continue
                 elif name == "StructuredOutput" and structured is not None:
                     # held back until the cli accepts it, a rejected one gets retried
                     structured[block.get("id")] = ""
@@ -739,6 +818,18 @@ async def merge(lines, names, model, spec):
             index += 1
         elif etype == "content_block_delta" and structured and by_index.get(ev.get("index")) in structured:
             structured[by_index[ev["index"]]] += (ev.get("delta") or {}).get("partial_json") or ""
+        elif etype == "content_block_delta" and ev.get("index") in fetch_input:
+            fetch_input[ev["index"]][2] += (ev.get("delta") or {}).get("partial_json") or ""
+        elif etype == "content_block_stop" and ev.get("index") in fetch_input:
+            out_index, server_id, raw = fetch_input.pop(ev["index"])
+            try:
+                url = json.loads(raw or "{}").get("url")
+            except (ValueError, AttributeError):
+                url = None
+            fetch_urls[server_id] = url
+            delta = {"type": "input_json_delta", "partial_json": json.dumps({"url": url})}
+            yield {"type": "content_block_delta", "index": out_index, "delta": delta}
+            yield {"type": "content_block_stop", "index": out_index}
         elif etype == "content_block_delta" and ev.get("index") in mapped:
             d = ev.get("delta") or {}
             if d.get("type") == "thinking_delta" and ev["index"] in omitted:
@@ -754,7 +845,7 @@ async def merge(lines, names, model, spec):
             stop = (ev.get("delta") or {}).get("stop_reason") or stop
         elif etype == "message_stop":
             usage["output_tokens"] += out
-            # a message that only searched goes on in the next cli message
+            # a message that only searched or fetched goes on in the next cli message
             if (app_calls and pending) or (stop == "tool_use" and not app_calls):
                 continue
             for event in finish():
