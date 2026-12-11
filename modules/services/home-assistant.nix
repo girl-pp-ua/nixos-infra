@@ -86,7 +86,6 @@ in
       services.home-assistant = {
         enable = true;
         extraComponents = [
-          "default_config"
           "prometheus"
           "met"
           "esphome"
@@ -284,7 +283,28 @@ in
             auth_providers = [ ]; # nuke passwd
             time_zone = lib.mkForce null;
           };
-          default_config = { };
+          # default_config minus cloud
+          # homeassistant/components/default_config/manifest.json
+          assist_pipeline = { };
+          bluetooth = { };
+          conversation = { };
+          dhcp = { };
+          energy = { };
+          file = { };
+          go2rtc = { };
+          history = { };
+          homeassistant_alerts = { };
+          logbook = { };
+          media_source = { };
+          mobile_app = { };
+          my = { };
+          ssdp = { };
+          stream = { };
+          sun = { };
+          usage_prediction = { };
+          usb = { };
+          webhook = { };
+          zeroconf = { };
           frontend.themes = "!include_dir_merge_named themes";
           prometheus.requires_auth = true;
           # google home (cloud-to-cloud)
