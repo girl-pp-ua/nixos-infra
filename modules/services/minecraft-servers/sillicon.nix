@@ -126,11 +126,11 @@ in
   options.polaris.services.minecraft-servers.sillicon = libx.placement lib config cfg // {
     version = lib.mkOption {
       type = lib.types.str;
-      default = "0.28.7";
+      default = "0.29.0";
     };
     packHash = lib.mkOption {
       type = lib.types.str;
-      default = "sha256-F0CJCM6N7i6AADzwIjcMVOpL+maxVpF1qWZk5rulrBQ=";
+      default = "sha256-9x4+JInaRUnNvFP+LzgD1ONekpoTPoXyz6J4oDW5Ou0=";
     };
     java = lib.mkOption {
       type = lib.types.package;
