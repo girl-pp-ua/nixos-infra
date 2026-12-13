@@ -126,7 +126,6 @@ in
             });
           in
           map plugin [
-            p.pgp-true-end-to-end
             p.calendar-plugin # calendar-true-end-to-end
             p.calendar-agenda
             p.smime
@@ -139,6 +138,10 @@ in
             mail-cleanup
           ]
           ++ [
+            {
+              package = p.pgp-true-end-to-end;
+              config.allowPersistentKeys = true;
+            }
             {
               package = p.external-link-warning;
               config.trustedDomains = lib.concatStringsSep "\n" [
