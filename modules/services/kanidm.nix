@@ -127,6 +127,7 @@ in
                 "home-assistant.admin" # :3
                 "grafana.viewer"
                 "karakeep.access"
+                "mail.access"
               ];
             };
 
