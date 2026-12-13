@@ -3,6 +3,7 @@
   inputs,
   lib,
   libx,
+  pkgs,
   ...
 }:
 let
@@ -69,12 +70,33 @@ in
         };
       };
     };
+    mtaSts = lib.mkOption {
+      readOnly = true;
+      description = "RFC 8461 policy for `mta-sts.<domain>`";
+      default = rec {
+        policy = ''
+          version: STSv1
+          mode: enforce
+          mx: ${cfg.webDomain}
+          max_age: 604800
+        '';
+        id = builtins.substring 0 16 (builtins.hashString "sha256" policy);
+      };
+    };
   };
 
   config = lib.mkIf cfg.enable {
+    assertions = [
+      {
+        assertion = cfg.edge == cfg.on;
+        message = "polaris.services.mail: edge must be the host for stalwart";
+      }
+    ];
+
     polaris.services.caddy.sites.mail = {
       inherit (cfg) on edge;
       domain = cfg.webDomain;
+      dns = false;
       originConfig = ''
         import norobot
         @stalwart path ${lib.concatStringsSep " " stalwartPaths}
@@ -87,6 +109,15 @@ in
           import encode
           reverse_proxy 127.0.0.1:${toString cfg.bulwarkPort}
         }
+      '';
+    };
+
+    polaris.services.caddy.sites.mta-sts = {
+      inherit (cfg) on edge;
+      domain = "mta-sts.${cfg.domain}";
+      originConfig = ''
+        root * ${pkgs.writeTextDir ".well-known/mta-sts.txt" cfg.mtaSts.policy}
+        file_server
       '';
     };
   };

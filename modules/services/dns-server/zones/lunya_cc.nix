@@ -1,4 +1,9 @@
-{ config, inputs, ... }:
+{
+  config,
+  inputs,
+  lib,
+  ...
+}:
 let
   inherit (inputs.dns.lib.combinators) spf host;
   inherit (config.polaris) hosts;
@@ -11,7 +16,7 @@ in
     SOA = {
       nameServer = "ns1.${name}.";
       adminEmail = "hostmaster@${name}";
-      serial = 2026121301; # YYYYMMDDNN
+      serial = 2026121302; # YYYYMMDDNN
     };
 
     NS = [
@@ -22,7 +27,7 @@ in
     MX = [
       {
         preference = 10;
-        exchange = "${hosts.${mail.on}.public.fqdn}.";
+        exchange = "${mail.webDomain}.";
       }
     ];
     DMARC = [
@@ -47,6 +52,11 @@ in
       amoeba = (with hosts.amoeba.public; host ipv4 ipv6) // {
         TXT = [ (spf.strict [ "a" ]) ];
       };
+
+      # mx, not cname
+      ${lib.removeSuffix ".${name}" mail.webDomain} = with hosts.${mail.on}.public; host ipv4 ipv6;
+      _mta-sts.TXT = [ "v=STSv1; id=${mail.mtaSts.id}" ];
+      _tls.subdomains._smtp.TXT = [ "v=TLSRPTv1; rua=mailto:postmaster@${name}" ];
 
       ns1 = with hosts.oci1.public; host ipv4 ipv6;
       ns2 = with hosts.oci2.public; host ipv4 ipv6;
