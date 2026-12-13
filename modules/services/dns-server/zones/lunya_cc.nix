@@ -2,6 +2,7 @@
 let
   inherit (inputs.dns.lib.combinators) spf host;
   inherit (config.polaris) hosts;
+  mail = config.polaris.services.mail;
   name = "lunya.cc";
 in
 {
@@ -10,7 +11,7 @@ in
     SOA = {
       nameServer = "ns1.${name}.";
       adminEmail = "hostmaster@${name}";
-      serial = 2026120802; # YYYYMMDDNN
+      serial = 2026121301; # YYYYMMDDNN
     };
 
     NS = [
@@ -18,16 +19,23 @@ in
       "ns2"
     ];
 
+    MX = [
+      {
+        preference = 10;
+        exchange = "${hosts.${mail.on}.public.fqdn}.";
+      }
+    ];
     DMARC = [
       {
         p = "reject";
         sp = "reject";
         adkim = "strict";
         aspf = "strict";
+        rua = "mailto:postmaster@${name}";
       }
     ];
     TXT = [
-      (spf.strict [ ])
+      (spf.strict [ "mx" ])
       "$argon2id$v=19$m=512,t=256,p=1$9qUkhB9I4tK2n5v00pLnvg$yAO8W0NDNMJY/CwJPieSTfWUh8OqCSEFY0xMrunlD6U" # keyoxide
       "google-site-verification=-4kbF70BCsXL41ZLeBYq_U40bHqFwuM04XwRtkhvR5M"
     ];
@@ -36,7 +44,9 @@ in
       oci1 = with hosts.oci1.public; host ipv4 ipv6;
       oci2 = with hosts.oci2.public; host ipv4 ipv6;
       astra = with hosts.astra.public; host ipv4 ipv6;
-      amoeba = with hosts.amoeba.public; host ipv4 ipv6;
+      amoeba = (with hosts.amoeba.public; host ipv4 ipv6) // {
+        TXT = [ (spf.strict [ "a" ]) ];
+      };
 
       ns1 = with hosts.oci1.public; host ipv4 ipv6;
       ns2 = with hosts.oci2.public; host ipv4 ipv6;

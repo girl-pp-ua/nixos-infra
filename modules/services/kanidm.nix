@@ -103,6 +103,7 @@ in
                 "grafana.admin"
                 "hydra.admin"
                 "hydra.downloads"
+                "mail.access"
               ];
             };
 
@@ -425,6 +426,7 @@ in
             "home-assistant"
             "grafana"
             "hydra"
+            cfg-svc.mail.client_id
           ];
         in
         {

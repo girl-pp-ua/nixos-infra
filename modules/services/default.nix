@@ -19,6 +19,7 @@
     ./kanidm.nix
     ./legacy01
     ./llms
+    ./mail
     ./minecraft-servers
     ./monitoring
     ./ntfy.nix

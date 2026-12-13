@@ -207,7 +207,6 @@ in
         respond @closed 404
         reverse_proxy https://${cfg.domain} {
           header_up Host {upstream_hostport}
-          # pings and tokens go out as they come
           flush_interval -1
           transport http {
             tls_server_name ${cfg.domain}

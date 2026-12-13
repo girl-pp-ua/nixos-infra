@@ -383,6 +383,26 @@
         "type": "github"
       }
     },
+    "nixpkgs-backports": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1797177622,
+        "narHash": "sha256-mCdY2jbG3qqrm5dM3t8ardWQNuTGrptPShaa9zxqA4Q=",
+        "ref": "refs/heads/master",
+        "rev": "4c6db048a94c4c19c58a4a188a6cc1d2d66cc688",
+        "revCount": 3,
+        "type": "git",
+        "url": "file:./submodules/nixpkgs-backports"
+      },
+      "original": {
+        "type": "git",
+        "url": "file:./submodules/nixpkgs-backports"
+      }
+    },
     "nixpkgs-ha": {
       "locked": {
         "lastModified": 1797016713,
@@ -515,6 +535,7 @@
         "nix-minecraft": "nix-minecraft",
         "nix-secrets": "nix-secrets",
         "nixpkgs": "nixpkgs_4",
+        "nixpkgs-backports": "nixpkgs-backports",
         "nixpkgs-ha": "nixpkgs-ha",
         "nixpkgs-stable": "nixpkgs-stable",
         "secrets": "secrets",
@@ -545,11 +566,11 @@
     "secrets": {
       "flake": false,
       "locked": {
-        "lastModified": 1797014925,
-        "narHash": "sha256-DTRN/DY2okr3De9gHu/8rcX796E6duMG8M9lCRldW0w=",
+        "lastModified": 1797175229,
+        "narHash": "sha256-VPE24IjStNgNIe+COxn+PhL9HJRNmK5Ve1vM2VJsJeo=",
         "ref": "refs/heads/master",
-        "rev": "71260bd678e253e1267fb009b18ff673fa3f762f",
-        "revCount": 103,
+        "rev": "5e8c5e4219a067ceabc44e41c58dc144ce58233f",
+        "revCount": 104,
         "type": "git",
         "url": "file:./submodules/secrets"
       },

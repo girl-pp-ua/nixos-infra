@@ -67,6 +67,7 @@
       on = "amoeba";
       clients = [ "dell-sv" ];
     };
+    mail.on = "amoeba";
     attic.on = "amoeba";
     monitoring.server.on = "amoeba";
     gatus.snapshot.renderer = "amoeba";
