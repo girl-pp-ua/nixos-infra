@@ -16,7 +16,7 @@ in
     SOA = {
       nameServer = "ns1.${name}.";
       adminEmail = "hostmaster@${name}";
-      serial = 2026121302; # YYYYMMDDNN
+      serial = 2026121401; # YYYYMMDDNN
     };
 
     NS = [
@@ -36,7 +36,7 @@ in
         sp = "reject";
         adkim = "strict";
         aspf = "strict";
-        rua = "mailto:postmaster@${name}";
+        rua = "mailto:dmarc@${name}";
       }
     ];
     TXT = [
@@ -56,7 +56,7 @@ in
       # mx, not cname
       ${lib.removeSuffix ".${name}" mail.webDomain} = with hosts.${mail.on}.public; host ipv4 ipv6;
       _mta-sts.TXT = [ "v=STSv1; id=${mail.mtaSts.id}" ];
-      _tls.subdomains._smtp.TXT = [ "v=TLSRPTv1; rua=mailto:postmaster@${name}" ];
+      _tls.subdomains._smtp.TXT = [ "v=TLSRPTv1; rua=mailto:dmarc@${name}" ];
 
       ns1 = with hosts.oci1.public; host ipv4 ipv6;
       ns2 = with hosts.oci2.public; host ipv4 ipv6;

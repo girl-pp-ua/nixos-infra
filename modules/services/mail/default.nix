@@ -8,8 +8,6 @@
 }:
 let
   cfg = config.polaris.services.mail;
-
-  # on the web domain, everything else is bulwark. stalwart's own web ui and api stay off it
   stalwartPaths = [
     "/jmap"
     "/jmap/*"
@@ -20,6 +18,11 @@ let
     "/.well-known/autoconfig/*"
     "/autodiscover/*"
     "/mail/config-v1.1.xml"
+    # stalwart sign-in
+    "/login"
+    "/api/auth"
+    "/auth/*"
+    "/logo"
   ];
 in
 {
@@ -40,10 +43,10 @@ in
       default = "mail.lunya.cc";
       description = "Webmail, jmap, dav, and the name mail clients connect to.";
     };
-    postmaster = lib.mkOption {
+    adminDomain = lib.mkOption {
       type = lib.types.str;
-      default = "luna";
-      description = "Account that gets postmaster@, abuse@, hostmaster@ and dmarc@";
+      default = "admin.mail.lunya.cc";
+      description = "Stalwart admin ui";
     };
     client_id = lib.mkOption {
       type = lib.types.str;
@@ -109,6 +112,17 @@ in
           import encode
           reverse_proxy 127.0.0.1:${toString cfg.bulwarkPort}
         }
+      '';
+    };
+
+    polaris.services.caddy.sites.mail-admin = {
+      inherit (cfg) on edge;
+      domain = cfg.adminDomain;
+      originConfig = ''
+        import norobot
+        redir / /admin/
+        import pomerium_handle
+        import pomerium_secure
       '';
     };
 

@@ -71,6 +71,15 @@ in
     })
 
     (lib.mkIf cfg.enabled-here {
+      polaris.services.pomerium = {
+        enable = true;
+        routes.mail-admin = {
+          domain = cfg.adminDomain;
+          to = stalwartUrl;
+          group = "mail.admin";
+        };
+      };
+
       networking.firewall.allowedTCPPorts = [
         25
         465
@@ -101,7 +110,6 @@ in
 
         provision = {
           enable = true;
-          # fail the activation instead of hanging it
           timeout = 300;
           urls = [ stalwartUrl ];
           singletons = {
@@ -129,6 +137,9 @@ in
               useXForwarded = true;
               redirectRoot = null;
             };
+            ReportSettings.inboundReportAddresses = [
+              "reports@${cfg.domain}"
+            ];
           };
           objects = {
             NetworkListener = {
@@ -185,15 +196,19 @@ in
                 dkimManagement = variant "Manual" { };
               };
             };
-            # accounts are created on first sign-in, this one earlier so the aliases work
             Account = {
               match = [
                 "name"
                 "domainId"
               ];
-              objects.postmaster = variant "User" {
-                name = cfg.postmaster;
+              objects.reports = variant "Group" {
+                name = "reports";
                 domainId = "#domain";
+              };
+              objects.luna = variant "User" {
+                name = "luna";
+                domainId = "#domain";
+                memberGroupIds = [ "#reports" ];
                 aliases =
                   map
                     (name: {
@@ -202,9 +217,11 @@ in
                     })
                     [
                       "postmaster"
-                      "abuse"
                       "hostmaster"
-                      "dmarc"
+                      "abuse"
+                      "contact"
+                      "lunya"
+                      "nya"
                     ];
               };
             };

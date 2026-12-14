@@ -104,6 +104,7 @@ in
                 "hydra.admin"
                 "hydra.downloads"
                 "mail.access"
+                "mail.admin"
               ];
             };
 

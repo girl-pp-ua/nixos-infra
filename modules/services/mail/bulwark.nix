@@ -20,6 +20,7 @@ in
     (lib.mkIf cfg.enable {
       services.kanidm.provision = lib.mkIf svc.kanidm.enabled-here {
         groups."mail.access" = { };
+        groups."mail.admin" = { };
         systems.oauth2.${cfg.client_id} = {
           displayName = "Mail";
           imageFile = ../../../assets/sso-images/bulwark.svg;
