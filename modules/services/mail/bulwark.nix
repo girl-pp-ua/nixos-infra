@@ -16,9 +16,6 @@ let
   };
   webUrl = "https://${cfg.webDomain}";
 
-  kanidm = inputs.self.nixosConfigurations.${svc.kanidm.on}.config.services.kanidm.provision;
-  # HACK
-  admins = lib.filter (m: kanidm.persons ? ${m}) kanidm.groups."mail.admin".members;
 in
 {
   config = lib.mkMerge [
@@ -30,11 +27,12 @@ in
           displayName = "Mail";
           imageFile = ../../../assets/sso-images/bulwark.svg;
           originLanding = "${webUrl}/";
-          # the address is <this>@domain
           preferShortUsername = true;
-          basicSecretFile = config.security.nix-secrets.templates."kanidm/${cfg.client_id}/clientSecret".path;
-          # bulwark puts the ui locale in the callback path
-          originUrl = map (locale: "${webUrl}/${locale}/auth/callback") [
+          public = true; # required for Stalwart UI and Bulwark-lite support
+          originUrl = [
+            "https://${cfg.adminDomain}/admin/oauth/callback"
+          ]
+          ++ map (locale: "${webUrl}/${locale}/auth/callback") [
             "ar"
             "ca"
             "cs"
@@ -80,7 +78,6 @@ in
 
     (lib.mkIf cfg.enabled-here {
       security.nix-secrets.secrets = {
-        "${cfg.client_id}/clientSecret" = { };
         "bulwark/sessionSecret" = { };
         "bulwark/pluginSigningKey" = { };
         "bulwark-relay/vapidPublicKey" = { };
@@ -115,7 +112,7 @@ in
             enabled = true;
             only = true;
             clientId = cfg.client_id;
-            clientSecretFile = secrets."${cfg.client_id}/clientSecret".path;
+            clientSecretFile = null;
             issuerUrl = idp.oidc_issuer_uri;
             authorizeUrl = null;
           };
@@ -127,7 +124,7 @@ in
           adminAccounts = map (name: {
             serverUrl = webUrl;
             account = "${name}@${cfg.domain}";
-          }) admins;
+          }) cfg.admins;
           branding.appName = "Mail";
         };
         policies = {

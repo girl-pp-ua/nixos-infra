@@ -8,6 +8,11 @@
 }:
 let
   cfg = config.polaris.services.mail;
+
+  #HACK
+  kanidm =
+    inputs.self.nixosConfigurations.${config.polaris.services.kanidm.on}.config.services.kanidm.provision;
+  membersOf = group: lib.filter (m: kanidm.persons ? ${m}) kanidm.groups.${group}.members;
   stalwartPaths = [
     "/jmap"
     "/jmap/*"
@@ -18,11 +23,6 @@ let
     "/.well-known/autoconfig/*"
     "/autodiscover/*"
     "/mail/config-v1.1.xml"
-    # stalwart sign-in
-    "/login"
-    "/api/auth"
-    "/auth/*"
-    "/logo"
   ];
 in
 {
@@ -68,6 +68,16 @@ in
     relayPort = lib.mkOption {
       type = lib.types.port;
       default = 16172;
+    };
+    users = lib.mkOption {
+      readOnly = true;
+      description = "Members of kanidm's mail.access, plus admins";
+      default = lib.unique (membersOf "mail.access" ++ cfg.admins);
+    };
+    admins = lib.mkOption {
+      readOnly = true;
+      description = "Admins in stalwart and bulwark";
+      default = membersOf "mail.admin";
     };
     dkim = lib.mkOption {
       readOnly = true;

@@ -16,7 +16,7 @@ let
   webUrl = "https://${cfg.webDomain}";
   inherit (config.polaris) hosts;
 
-  # the mx, which the host's reverse dns matches
+  # mx (host's reverse dns must match)
   hostname = hosts.${cfg.on}.public.fqdn;
   stalwartUrl = "http://127.0.0.1:${toString cfg.stalwartPort}";
 
@@ -25,7 +25,16 @@ let
   caddyCertDir = "/var/lib/caddy/.local/share/caddy/certificates/acme-v02.api.letsencrypt.org-directory/${cfg.webDomain}";
 
   variant = type: value: { "@type" = type; } // value;
+  account =
+    name:
+    variant "User" {
+      inherit name;
+      domainId = "#domain";
+      roles = variant (if lib.elem name cfg.admins then "Admin" else "User") { };
+    };
   file = path: variant "File" { filePath = path; };
+
+  accounts = lib.genAttrs cfg.users account;
 in
 {
   config = lib.mkMerge [
@@ -201,28 +210,28 @@ in
                 "name"
                 "domainId"
               ];
-              objects.reports = variant "Group" {
-                name = "reports";
-                domainId = "#domain";
-              };
-              objects.luna = variant "User" {
-                name = "luna";
-                domainId = "#domain";
-                memberGroupIds = [ "#reports" ];
-                aliases =
-                  map
-                    (name: {
-                      inherit name;
-                      domainId = "#domain";
-                    })
-                    [
-                      "postmaster"
-                      "hostmaster"
-                      "abuse"
-                      "contact"
-                      "lunya"
-                      "nya"
-                    ];
+              objects = accounts // {
+                reports = variant "Group" {
+                  name = "reports";
+                  domainId = "#domain";
+                };
+                luna = accounts.luna or (account "luna") // {
+                  memberGroupIds = [ "#reports" ];
+                  aliases =
+                    map
+                      (name: {
+                        inherit name;
+                        domainId = "#domain";
+                      })
+                      [
+                        "postmaster"
+                        "hostmaster"
+                        "abuse"
+                        "contact"
+                        "lunya"
+                        "nya"
+                      ];
+                };
               };
             };
             DkimSignature = {
@@ -236,6 +245,13 @@ in
                   privateKey = file secrets."stalwart/dkim/${selector}".path;
                 }
               ) cfg.dkim;
+            };
+            Application = {
+              match = [ "description" ];
+              objects.webui = {
+                description = "Stalwart Web Interface";
+                oauthClientId = cfg.client_id;
+              };
             };
             Certificate = {
               reconcile = true;
