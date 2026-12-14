@@ -143,6 +143,15 @@ in
           ];
           pushRelayUrl = "https://${cfg.pushDomain}";
           pushRelayUrlLocked = true;
+          defaults = {
+            showAdvancedSettings = true;
+            enableUnifiedMailbox = true;
+            includeGroupInUnified = false;
+            compactSharedMailboxes = true;
+            keepAppsLoaded = true;
+            readingWidth = "comfortable";
+            showAccessibilityButton = true;
+          };
         };
 
         plugins =
