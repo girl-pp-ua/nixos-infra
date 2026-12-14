@@ -78,6 +78,22 @@ in
         "${cfg.client_id}/clientSecret" = { };
         "bulwark/sessionSecret" = { };
         "bulwark/pluginSigningKey" = { };
+        "bulwark-relay/vapidPublicKey" = { };
+        "bulwark-relay/vapidPrivateKey" = { };
+      };
+      security.nix-secrets.templates."bulwark-relay.env".content = ''
+        VAPID_PUBLIC_KEY=${secrets."bulwark-relay/vapidPublicKey".templateKey}
+        VAPID_PRIVATE_KEY=${secrets."bulwark-relay/vapidPrivateKey".templateKey}
+      '';
+
+      services.bulwark-relay = {
+        enable = true;
+        port = cfg.relayPort;
+        environmentFile = config.security.nix-secrets.templates."bulwark-relay.env".path;
+        settings = {
+          VAPID_SUBJECT = "mailto:postmaster@${cfg.domain}";
+          TRUST_PROXY = 2; # edge + origin
+        };
       };
 
       services.bulwark = {
@@ -105,9 +121,19 @@ in
           stalwartAdminAccess = "off";
           branding.appName = "Mail";
         };
-        policies.themePolicy = {
-          defaultThemeId = null;
-          defaultColorMode = null;
+        policies = {
+          themePolicy = {
+            defaultThemeId = null;
+            defaultColorMode = null;
+          };
+          pushRelays = [
+            {
+              label = cfg.domain;
+              url = "https://${cfg.pushDomain}";
+            }
+          ];
+          pushRelayUrl = "https://${cfg.pushDomain}";
+          pushRelayUrlLocked = true;
         };
 
         plugins =

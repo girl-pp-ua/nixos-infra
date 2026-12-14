@@ -27,7 +27,7 @@ let
 in
 {
   imports = [
-    inputs.nixpkgs-backports.nixosModules.default
+    inputs.packages.nixosModules.default
     ./stalwart.nix
     ./bulwark.nix
   ];
@@ -48,6 +48,11 @@ in
       default = "admin.mail.lunya.cc";
       description = "Stalwart admin ui";
     };
+    pushDomain = lib.mkOption {
+      type = lib.types.str;
+      default = "push.mail.lunya.cc";
+      description = "Bulwark push relay address";
+    };
     client_id = lib.mkOption {
       type = lib.types.str;
       default = "bulwark";
@@ -59,6 +64,10 @@ in
     bulwarkPort = lib.mkOption {
       type = lib.types.port;
       default = 16171;
+    };
+    relayPort = lib.mkOption {
+      type = lib.types.port;
+      default = 16172;
     };
     dkim = lib.mkOption {
       readOnly = true;
@@ -123,6 +132,15 @@ in
         redir / /admin/
         import pomerium_handle
         import pomerium_secure
+      '';
+    };
+
+    polaris.services.caddy.sites.mail-push = {
+      inherit (cfg) on edge;
+      domain = cfg.pushDomain;
+      originConfig = ''
+        import norobot
+        reverse_proxy 127.0.0.1:${toString cfg.relayPort}
       '';
     };
 

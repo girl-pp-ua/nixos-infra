@@ -21,8 +21,8 @@
       url = "git+file:./submodules/firefly-sync2";
       inputs.nixpkgs.follows = "nixpkgs";
     };
-    nixpkgs-backports = {
-      url = "git+file:./submodules/nixpkgs-backports";
+    packages = {
+      url = "git+file:./submodules/packages";
       inputs.nixpkgs.follows = "nixpkgs";
     };
 

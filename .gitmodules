@@ -8,6 +8,6 @@
 [submodule "submodules/firefly-sync2"]
 	path = submodules/firefly-sync2
 	url = https://git.lunya.cc/infra/firefly-sync2
-[submodule "submodules/nixpkgs-backports"]
-	path = submodules/nixpkgs-backports
-	url = https://git.lunya.cc/infra/nixpkgs-backports
+[submodule "submodules/packages"]
+	path = submodules/packages
+	url = https://git.lunya.cc/infra/packages

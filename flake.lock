@@ -383,26 +383,6 @@
         "type": "github"
       }
     },
-    "nixpkgs-backports": {
-      "inputs": {
-        "nixpkgs": [
-          "nixpkgs"
-        ]
-      },
-      "locked": {
-        "lastModified": 1797177622,
-        "narHash": "sha256-mCdY2jbG3qqrm5dM3t8ardWQNuTGrptPShaa9zxqA4Q=",
-        "ref": "refs/heads/master",
-        "rev": "4c6db048a94c4c19c58a4a188a6cc1d2d66cc688",
-        "revCount": 3,
-        "type": "git",
-        "url": "file:./submodules/nixpkgs-backports"
-      },
-      "original": {
-        "type": "git",
-        "url": "file:./submodules/nixpkgs-backports"
-      }
-    },
     "nixpkgs-ha": {
       "locked": {
         "lastModified": 1797016713,
@@ -507,6 +487,26 @@
         "type": "github"
       }
     },
+    "packages": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1797260325,
+        "narHash": "sha256-K5Ym20iK7MMMhtZCXnk8Wk4EW6rXhO49gE9fgiZSweI=",
+        "ref": "refs/heads/master",
+        "rev": "407fa797ba8a35d7c4a282afa9338ee18dd415f7",
+        "revCount": 4,
+        "type": "git",
+        "url": "file:./submodules/packages"
+      },
+      "original": {
+        "type": "git",
+        "url": "file:./submodules/packages"
+      }
+    },
     "process-compose-flake": {
       "locked": {
         "lastModified": 1767863885,
@@ -535,9 +535,9 @@
         "nix-minecraft": "nix-minecraft",
         "nix-secrets": "nix-secrets",
         "nixpkgs": "nixpkgs_4",
-        "nixpkgs-backports": "nixpkgs-backports",
         "nixpkgs-ha": "nixpkgs-ha",
         "nixpkgs-stable": "nixpkgs-stable",
+        "packages": "packages",
         "secrets": "secrets",
         "systems": "systems_4"
       }
@@ -566,11 +566,11 @@
     "secrets": {
       "flake": false,
       "locked": {
-        "lastModified": 1797175229,
-        "narHash": "sha256-VPE24IjStNgNIe+COxn+PhL9HJRNmK5Ve1vM2VJsJeo=",
+        "lastModified": 1797260384,
+        "narHash": "sha256-XMgA0MWUbb6qt6egxNTUMUgLqjrzMotQvWTPlpoIyds=",
         "ref": "refs/heads/master",
-        "rev": "5e8c5e4219a067ceabc44e41c58dc144ce58233f",
-        "revCount": 104,
+        "rev": "f463aeeed05ffc3535c4129a4ad0c4583a949fee",
+        "revCount": 105,
         "type": "git",
         "url": "file:./submodules/secrets"
       },
