@@ -22,7 +22,8 @@ let
 
   appConfig = {
     enable_exchange_rates = true;
-    enable_external_rates = true;
+    # firefly-sync2 stores the rates; firefly's own source stopped publishing
+    enable_external_rates = false;
     enable_external_map = true;
     allow_webhooks = true;
   };
