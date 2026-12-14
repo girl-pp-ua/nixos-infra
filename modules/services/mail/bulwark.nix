@@ -1,5 +1,6 @@
 {
   config,
+  inputs,
   lib,
   libx,
   pkgs,
@@ -14,6 +15,10 @@ let
     inherit (cfg) client_id;
   };
   webUrl = "https://${cfg.webDomain}";
+
+  kanidm = inputs.self.nixosConfigurations.${svc.kanidm.on}.config.services.kanidm.provision;
+  # HACK
+  admins = lib.filter (m: kanidm.persons ? ${m}) kanidm.groups."mail.admin".members;
 in
 {
   config = lib.mkMerge [
@@ -118,7 +123,11 @@ in
           sessionSecretFile = secrets."bulwark/sessionSecret".path;
           settingsSyncEnabled = true;
           pluginSigningKeyFile = secrets."bulwark/pluginSigningKey".path;
-          stalwartAdminAccess = "off";
+          stalwartAdminAccess = "auto";
+          adminAccounts = map (name: {
+            serverUrl = webUrl;
+            account = "${name}@${cfg.domain}";
+          }) admins;
           branding.appName = "Mail";
         };
         policies = {
