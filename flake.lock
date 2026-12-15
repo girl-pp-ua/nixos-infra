@@ -566,11 +566,11 @@
     "secrets": {
       "flake": false,
       "locked": {
-        "lastModified": 1797260384,
-        "narHash": "sha256-XMgA0MWUbb6qt6egxNTUMUgLqjrzMotQvWTPlpoIyds=",
+        "lastModified": 1797360558,
+        "narHash": "sha256-Rn808Yg1Gwd63SZloS9N+QXOQKx1cevgyhBPzhC2LkU=",
         "ref": "refs/heads/master",
-        "rev": "f463aeeed05ffc3535c4129a4ad0c4583a949fee",
-        "revCount": 105,
+        "rev": "b4f96f5aaa552607d1259259dbf5462cb4f51096",
+        "revCount": 106,
         "type": "git",
         "url": "file:./submodules/secrets"
       },
