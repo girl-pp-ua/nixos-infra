@@ -308,6 +308,7 @@ in
         wants = [ "stalwart-tls.service" ];
         requires = stores;
         after = [ "stalwart-tls.service" ] ++ stores;
+        serviceConfig.StateDirectoryMode = "0700";
       };
 
       # TODO: drop once amoeba is on postgres
@@ -332,7 +333,13 @@ in
           serviceConfig = {
             Type = "oneshot";
             TimeoutStartSec = "1h";
-            inherit (config.systemd.services.stalwart.serviceConfig) User Group StateDirectory;
+            inherit (config.systemd.services.stalwart.serviceConfig)
+              User
+              Group
+              StateDirectory
+              StateDirectoryMode
+              UMask
+              ;
           };
           # --import refuses a non-empty database, so a half-done run needs the stalwart db dropped by hand
           script = ''
@@ -374,6 +381,8 @@ in
               User
               Group
               StateDirectory
+              StateDirectoryMode
+              UMask
               LoadCredential
               ReadWritePaths
               ;
