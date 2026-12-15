@@ -322,7 +322,6 @@ in
           inherit (config.services.stalwart) dataDir;
           unit = config.systemd.services.stalwart.serviceConfig;
           done = "${dataDir}/.bootstrapped";
-          pending = "${dataDir}/.bootstrapping";
         in
         {
           description = "Provision a new Stalwart before its first start";
@@ -352,15 +351,12 @@ in
               ;
           };
           script = ''
-            touch ${pending}
-
             ${unit.ExecStart} &
             pid=$!
             trap 'kill -TERM $pid; wait $pid' EXIT
             ${config.systemd.services.stalwart-provision.serviceConfig.ExecStart}
 
             touch ${done}
-            rm ${pending}
           '';
         };
 
