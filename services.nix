@@ -9,11 +9,7 @@
     kanidm.on = "oci1";
     gatus.on = "oci1";
     pomerium.authHost = "oci1";
-    caddy.endpoints = {
-      file-server.on = "oci1";
-      webdav.on = "oci1";
-      authtest.on = "oci1";
-    };
+    caddy.endpoints.authtest.on = "oci1";
 
     # oci2
     ntfy.on = "oci2";
@@ -25,6 +21,10 @@
 
     # astra
     svn.on = "astra";
+    caddy.endpoints = {
+      file-server.on = "astra";
+      webdav.on = "astra";
+    };
 
     # dell-sv
     nextcloud = {
