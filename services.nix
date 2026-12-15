@@ -21,10 +21,7 @@
 
     # astra
     svn.on = "astra";
-    caddy.endpoints = {
-      file-server.on = "astra";
-      webdav.on = "astra";
-    };
+    caddy.endpoints.file-server.on = "astra";
 
     # dell-sv
     nextcloud = {

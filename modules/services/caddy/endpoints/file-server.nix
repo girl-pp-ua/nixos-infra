@@ -14,21 +14,26 @@ in
       default = "/data/files/public";
     };
   };
-  config = lib.mkIf cfg.enable {
-    polaris.services.caddy.sites.file-server = {
-      inherit (cfg) on edge;
-      domain = "files.girl.pp.ua";
-      aliases = [
-        "files.beeg.pp.ua"
-        "files-cf.beeg.pp.ua"
-      ];
-      originConfig = ''
-        import cors *
-        import encode
-        import norobot
-        root * ${cfg.path}
-        file_server browse
-      '';
-    };
-  };
+  config = lib.mkMerge [
+    (lib.mkIf cfg.enable {
+      polaris.services.caddy.sites.file-server = {
+        inherit (cfg) on edge;
+        domain = "files.girl.pp.ua";
+        aliases = [
+          "files.beeg.pp.ua"
+          "files-cf.beeg.pp.ua"
+        ];
+        originConfig = ''
+          import cors *
+          import encode
+          import norobot
+          root * ${cfg.path}
+          file_server browse
+        '';
+      };
+    })
+    (lib.mkIf cfg.enabled-here {
+      polaris.backup2.paths = [ cfg.path ];
+    })
+  ];
 }

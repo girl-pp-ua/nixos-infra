@@ -1,6 +1,5 @@
 {
   config,
-  pkgs,
   lib,
   ...
 }:
@@ -10,7 +9,6 @@ in
 {
   imports = [
     ./endpoints/file-server.nix
-    ./endpoints/webdav.nix
     ./endpoints/authtest.nix
     ./sites.nix
   ];
@@ -50,29 +48,11 @@ in
         default = import ../../../data/device-ca/devices.nix;
       };
     };
-
-    plugins = {
-      enable = lib.mkEnableOption "plugins" // {
-        default = cfg.plugins.webdav;
-      };
-      webdav = lib.mkEnableOption "caddy webdav plugin";
-    };
   };
 
   config = lib.mkIf cfg.enable {
     services.caddy = {
       enable = true;
-      package =
-        if cfg.plugins.enable then
-          pkgs.caddy.withPlugins {
-            plugins = [
-              "github.com/mholt/caddy-webdav@v0.0.0-20260127042217-fa2f366b0d75"
-              # "github.com/corazawaf/coraza-caddy/v2@v2.1.0"
-            ];
-            hash = "sha256-+Nm1wgpU06cpG40Or1WqK5gjbjHe7cNyTIiXleq9Bs8=";
-          }
-        else
-          pkgs.caddy;
       enableReload = true;
       adapter = "caddyfile";
       email = "prasol258@gmail.com";
@@ -83,7 +63,6 @@ in
         metrics {
           per_host
         }
-        ${lib.optionalString cfg.plugins.webdav "order webdav before file_server"}
         servers {
           trusted_proxies static ${lib.concatStringsSep " " config.polaris.trustedNetworks}
           trusted_proxies_strict
