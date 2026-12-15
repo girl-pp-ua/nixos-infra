@@ -179,7 +179,11 @@ in
             ReportSettings.inboundReportAddresses = [
               "reports@${cfg.domain}"
             ];
-            InMemoryStore = variant "Redis" { url = "redis+unix://${redis.unixSocket}"; };
+            InMemoryStore = variant "Redis" {
+              url = "redis+unix://${redis.unixSocket}";
+            };
+            # default 1 minute timeout is unreasonable imo
+            Jmap.pushVerifyTimeout = 2000;
           };
           objects = {
             NetworkListener = {
@@ -311,46 +315,6 @@ in
         serviceConfig.StateDirectoryMode = "0700";
       };
 
-      # TODO: drop once amoeba is on postgres
-      systemd.services.stalwart-migrate-pg =
-        let
-          inherit (config.services.stalwart) dataDir;
-          stalwart = lib.getExe config.services.stalwart.package;
-          json = pkgs.formats.json { };
-          rocksdb = json.generate "stalwart-rocksdb.json" {
-            "@type" = "RocksDb";
-            path = "${dataDir}/db";
-          };
-          postgres = json.generate "stalwart-postgres.json" pg;
-        in
-        {
-          description = "Move Stalwart from RocksDB to PostgreSQL";
-          requiredBy = [ "stalwart.service" ];
-          before = [ "stalwart.service" ];
-          requires = stores;
-          after = stores;
-          unitConfig.ConditionPathExists = "${dataDir}/db";
-          serviceConfig = {
-            Type = "oneshot";
-            TimeoutStartSec = "1h";
-            inherit (config.systemd.services.stalwart.serviceConfig)
-              User
-              Group
-              StateDirectory
-              StateDirectoryMode
-              UMask
-              ;
-          };
-          # --import refuses a non-empty database, so a half-done run needs the stalwart db dropped by hand
-          script = ''
-            dump=${dataDir}/rocksdb-export
-            rm -rf "$dump"
-            ${stalwart} --config=${rocksdb} --export="$dump"
-            ${stalwart} --config=${postgres} --import="$dump"
-            mv ${dataDir}/db ${dataDir}/db.pre-postgres
-          '';
-        };
-
       # on a new install, provision once in recovery mode, which only serves http on our port
       # ...instead of default listeners (8080, 995, 4190, ...)
       systemd.services.stalwart-bootstrap =
@@ -388,11 +352,6 @@ in
               ;
           };
           script = ''
-            if [ -e ${dataDir}/db ] && [ ! -e ${pending} ]; then
-              # provisioned before this unit existed
-              touch ${done}
-              exit 0
-            fi
             touch ${pending}
 
             ${unit.ExecStart} &
