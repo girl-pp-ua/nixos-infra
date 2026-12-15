@@ -35,6 +35,19 @@ let
   file = path: variant "File" { filePath = path; };
 
   accounts = lib.genAttrs cfg.users account;
+
+  redis = config.services.redis.servers.stalwart;
+  stores = [
+    "postgresql.target"
+    "redis-stalwart.service"
+  ];
+  pg = {
+    "@type" = "PostgreSql";
+    host = "/run/postgresql";
+    port = config.services.postgresql.settings.port;
+    database = "stalwart";
+    authUsername = config.services.stalwart.user;
+  };
 in
 {
   config = lib.mkMerge [
@@ -104,11 +117,28 @@ in
         lib.nameValuePair "stalwart/dkim/${selector}" { owner = config.services.stalwart.user; }
       ) cfg.dkim;
 
+      services.postgresql = {
+        enable = true;
+        ensureDatabases = [ pg.database ];
+        ensureUsers = [
+          {
+            name = pg.authUsername;
+            ensureDBOwnership = true;
+          }
+        ];
+      };
+
+      services.redis.package = lib.mkDefault pkgs.valkey;
+      services.redis.servers.stalwart.enable = true;
+      users.users.${config.services.stalwart.user}.extraGroups = [ redis.group ];
+
       services.stalwart = {
         enable = true;
         package = pkgs.stalwart_0_16;
         stateVersion = "27.05";
         url = webUrl;
+        # blobs and search follow the data store
+        settings = lib.mkForce pg;
         admin = {
           enable = true;
           username = "admin";
@@ -149,6 +179,7 @@ in
             ReportSettings.inboundReportAddresses = [
               "reports@${cfg.domain}"
             ];
+            InMemoryStore = variant "Redis" { url = "redis+unix://${redis.unixSocket}"; };
           };
           objects = {
             NetworkListener = {
@@ -275,8 +306,43 @@ in
 
       systemd.services.stalwart = {
         wants = [ "stalwart-tls.service" ];
-        after = [ "stalwart-tls.service" ];
+        requires = stores;
+        after = [ "stalwart-tls.service" ] ++ stores;
       };
+
+      # TODO: drop once amoeba is on postgres
+      systemd.services.stalwart-migrate-pg =
+        let
+          inherit (config.services.stalwart) dataDir;
+          stalwart = lib.getExe config.services.stalwart.package;
+          json = pkgs.formats.json { };
+          rocksdb = json.generate "stalwart-rocksdb.json" {
+            "@type" = "RocksDb";
+            path = "${dataDir}/db";
+          };
+          postgres = json.generate "stalwart-postgres.json" pg;
+        in
+        {
+          description = "Move Stalwart from RocksDB to PostgreSQL";
+          requiredBy = [ "stalwart.service" ];
+          before = [ "stalwart.service" ];
+          requires = stores;
+          after = stores;
+          unitConfig.ConditionPathExists = "${dataDir}/db";
+          serviceConfig = {
+            Type = "oneshot";
+            TimeoutStartSec = "1h";
+            inherit (config.systemd.services.stalwart.serviceConfig) User Group StateDirectory;
+          };
+          # --import refuses a non-empty database, so a half-done run needs the stalwart db dropped by hand
+          script = ''
+            dump=${dataDir}/rocksdb-export
+            rm -rf "$dump"
+            ${stalwart} --config=${rocksdb} --export="$dump"
+            ${stalwart} --config=${postgres} --import="$dump"
+            mv ${dataDir}/db ${dataDir}/db.pre-postgres
+          '';
+        };
 
       # on a new install, provision once in recovery mode, which only serves http on our port
       # ...instead of default listeners (8080, 995, 4190, ...)
@@ -292,7 +358,8 @@ in
           requiredBy = [ "stalwart.service" ];
           before = [ "stalwart.service" ];
           wants = [ "stalwart-tls.service" ];
-          after = [ "stalwart-tls.service" ];
+          requires = stores;
+          after = [ "stalwart-tls.service" ] ++ stores;
           unitConfig.ConditionPathExists = "!${done}";
           environment = {
             STALWART_RECOVERY_MODE = "1";
