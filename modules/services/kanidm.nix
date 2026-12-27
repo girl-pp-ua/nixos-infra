@@ -60,6 +60,7 @@ in
             origin = "https://${cfg.domain}";
             bindaddress = "127.0.0.1:${toString cfg.port}";
             http_client_address_info.x-forward-for = config.polaris.trustedNetworks;
+            online_backup.versions = 7;
           };
         };
         client = {
