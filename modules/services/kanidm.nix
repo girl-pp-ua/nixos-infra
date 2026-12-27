@@ -145,7 +145,7 @@ in
 
             nadiia = {
               displayName = "Nadiia";
-              maimailAddresses = [ secrets.nadiia.email ];
+              mailAddresses = [ secrets.nadiia.email ];
               groups = [
                 "immich.access"
               ];
