@@ -142,6 +142,14 @@ in
                 "immich.role.user"
               ];
             };
+
+            nadiia = {
+              displayName = "Nadiia";
+              maimailAddresses = [ secrets.nadiia.email ];
+              groups = [
+                "immich.access"
+              ];
+            };
           };
 
           groups."hydra.downloads" = { };
