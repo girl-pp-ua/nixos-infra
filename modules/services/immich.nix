@@ -13,16 +13,14 @@ let
     inherit (cfg) client_id;
   };
 
-  indexHtml = "${config.services.immich.package}/lib/node_modules/immich/build/www/index.html";
-  indexHtmlPatched =
+  # changing this means re-running smart search on the whole library
+  clipModel = "ViT-B-16-SigLIP2__webli";
+
+  webRoot = "${config.services.immich.package}/lib/node_modules/immich/build/www";
+  webPatched =
     let
       # if navigating to any admin page and not re-authenticated...
       # ...force reload so redirect properly takes over
-      #
-      # immich (3.4) treats an admin as logged out if GET /api/admin/config fails on load,
-      # so fake an empty one while pomerium refuses it: 403 from caddy for its sign-in redirect,
-      # or pomerium's own json 401 for fetches that accept json (immich's 401 has no request_id).
-      # admin pages always reload (above), so they never see the fake
       script = ''
         document.addEventListener('click', (e) => {
           const a = e.target.closest?.('a[href="/admin"], a[href^="/admin/"]');
@@ -44,10 +42,22 @@ let
         };
       '';
     in
-    pkgs.runCommand "immich-index.html" { } ''
-      substitute ${indexHtml} $out \
-        --replace-fail '</head>' ${lib.escapeShellArg "<script>${script}</script></head>"}
-    '';
+    pkgs.runCommand "immich-web-patched"
+      {
+        nativeBuildInputs = [
+          pkgs.jq
+          pkgs.openssl
+        ];
+      }
+      ''
+        mkdir $out
+        substitute ${webRoot}/index.html $out/index.html \
+          --replace-fail '</head>' ${lib.escapeShellArg "<script>${script}</script></head>"}
+        # inline scripts run only if their hash is in csp manifest
+        hash=$(printf %s ${lib.escapeShellArg script} | openssl dgst -sha256 -binary | base64)
+        jq -e --arg hash "'sha256-$hash'" '."script-src" |= (arrays | . + [ $hash ])' \
+          ${webRoot}/.csp.json > $out/csp.json
+      '';
 in
 {
   options.polaris.services.immich = libx.placement lib config cfg // {
@@ -144,39 +154,13 @@ in
         ];
         environment = {
           IMMICH_ALLOW_SETUP = "false";
-          IMMICH_CONFIG_FILE = config.security.nix-secrets.templates."immich.json".path;
           IMMICH_TELEMETRY_INCLUDE = "all";
           IMMICH_API_METRICS_PORT = toString cfg.metrics.apiPort;
           IMMICH_MICROSERVICES_METRICS_PORT = toString cfg.metrics.microservicesPort;
           XDG_CACHE_HOME = "/var/cache/immich"; # (for mesa shader cache)
         };
-        machine-learning.environment = {
-          # keep models loaded
-          MACHINE_LEARNING_MODEL_TTL = "0";
-          MACHINE_LEARNING_PRELOAD__CLIP__TEXTUAL = "ViT-B-32__openai";
-        };
-      };
-      polaris.services.monitoring.exports = {
-        immich-api.port = cfg.metrics.apiPort;
-        immich-microservices.port = cfg.metrics.microservicesPort;
-      };
-
-      systemd.services.immich-server.serviceConfig = {
-        CacheDirectory = "immich";
-        BindReadOnlyPaths = [ "${indexHtmlPatched}:${indexHtml}" ];
-      };
-
-      users.users.${config.services.immich.user}.extraGroups = [
-        "video"
-        "render"
-      ];
-
-      security.nix-secrets.secrets."immich/clientSecret" = { };
-      security.nix-secrets.templates."immich.json" = {
-        mode = "0400";
-        owner = config.services.immich.user;
-        group = config.services.immich.group;
-        content = builtins.toJSON {
+        ignoreDBConfig = true;
+        settings = {
           server.externalDomain = "https://${cfg.domain}";
           newVersionCheck.enabled = false;
           passwordLogin.enabled = false;
@@ -186,10 +170,11 @@ in
             issuerUrl = idp.oidc_discovery;
             accountManagementUrl = "https://${config.polaris.services.kanidm.domain}/ui/profile";
             clientId = "immich";
-            clientSecret = config.security.nix-secrets.secrets."immich/clientSecret".templateKey;
+            clientSecret._secret = config.security.nix-secrets.secrets."immich/clientSecret".path;
             signingAlgorithm = "ES256";
             # profileSigningAlgorithm = "ES256";
           };
+          machineLearning.clip.modelName = clipModel;
           ffmpeg = {
             accel = "vaapi";
             # hw decode tonemaps hdr via hwmap=derive_device=opencl isn't supported on amd (rocm)
@@ -208,8 +193,32 @@ in
             };
           };
         };
+        machine-learning.environment = {
+          # keep models loaded
+          MACHINE_LEARNING_MODEL_TTL = "0";
+          MACHINE_LEARNING_PRELOAD__CLIP__TEXTUAL = clipModel;
+        };
       };
 
+      polaris.services.monitoring.exports = {
+        immich-api.port = cfg.metrics.apiPort;
+        immich-microservices.port = cfg.metrics.microservicesPort;
+      };
+
+      systemd.services.immich-server.serviceConfig = {
+        CacheDirectory = "immich";
+        BindReadOnlyPaths = [
+          "${webPatched}/index.html:${webRoot}/index.html"
+          "${webPatched}/csp.json:${webRoot}/.csp.json"
+        ];
+      };
+
+      users.users.${config.services.immich.user}.extraGroups = [
+        "video"
+        "render"
+      ];
+
+      security.nix-secrets.secrets."immich/clientSecret" = { };
     })
   ];
 }

@@ -193,30 +193,29 @@ in
         enable = true;
         inherit (cfg) port;
         listenHost = "127.0.0.1";
-        hydraURL = "https://${cfg.domain}";
-        notificationSender = "hydra@localhost";
-        useSubstitutes = true;
-        extraConfig = ''
-          max_output_size = ${toString (8 * 1024 * 1024 * 1024)}
-          ws_endpoint = wss://${cfg.domain}/ws
-          queue_runner_endpoint = http://[::1]:${toString restPort}
+        settings = {
+          base_uri = "https://${cfg.domain}";
+          notification_sender = "hydra@localhost";
+          use-substitutes = true;
+          ws_endpoint = "wss://${cfg.domain}/ws";
+          queue_runner_endpoint = "http://[::1]:${toString restPort}";
           # sso only
-          local_auth_enabled = 0
+          local_auth_enabled = 0;
 
-          <runcommand>
-            job = *:*:*
-            command = ${atticPush}
-          </runcommand>
+          runcommand = [
+            {
+              job = "*:*:*";
+              command = "${atticPush}";
+            }
+          ];
 
-          <oidc>
-            <provider kanidm>
-              display_name = "Kanidm"
-              discovery_url = ${idp.oidc_discovery}
-              client_id = ${cfg.client_id}
-              client_secret_file = ${secrets'."hydra/clientSecret".path}
-            </provider>
-          </oidc>
-        '';
+          oidc.provider.kanidm = {
+            display_name = "Kanidm";
+            discovery_url = idp.oidc_discovery;
+            inherit (cfg) client_id;
+            client_secret_file = secrets'."hydra/clientSecret".path;
+          };
+        };
       };
       services.postgresql.enable = true;
       polaris.services.pomerium = {
