@@ -3,7 +3,6 @@
   pkgs,
   lib,
   libx,
-  inputs,
   ...
 }:
 let
@@ -216,12 +215,12 @@ in
           (pkgs.buildHomeAssistantComponent rec {
             owner = "owen282000";
             domain = "life_dashboard";
-            version = "1.2.0";
+            version = "1.10.1";
             src = pkgs.fetchFromGitHub {
               inherit owner;
               repo = "life-dashboard-ha";
               tag = version;
-              hash = "sha256-Dn2fuwvzkXJoX+D8BgZxy+bjJaFkLI80CjNEyqQUoOA=";
+              hash = "sha256-aPUFFPcrWzK2ebqwQpGA47glr0SdC0OixeohgAgY0dY=";
             };
           })
           # ikea bilresa
@@ -243,38 +242,6 @@ in
             postPatch = ''
               jq '.version = "${version}.1"' custom_components/ikea_bilresa/manifest.json > m
               mv m custom_components/ikea_bilresa/manifest.json
-            '';
-          })
-          # XXX: backport of the 2026.11 tailscale integration
-          # drop once nixpkgs has home-assistant >= 2026.11 (NixOS/nixpkgs#583840)
-          (pkgs.buildHomeAssistantComponent rec {
-            owner = "home-assistant";
-            domain = "tailscale";
-            version = "2026.11.1";
-            src = pkgs.fetchFromGitHub {
-              inherit owner;
-              repo = "core";
-              tag = version;
-              sparseCheckout = [ "homeassistant/components/tailscale" ];
-              hash = "sha256-WjLkobiOM11UQEtasLo82yQig3t+HJxj+bqzWZE7tRY=";
-            };
-            sourceRoot = "${src.name}/homeassistant/components/tailscale";
-            dependencies = [ pkgs.home-assistant.python3Packages.tailscale ];
-            nativeBuildInputs = [ pkgs.jq ];
-            postPatch = ''
-              # 2026.11 setup/unload return None (and use the new *_or_raise helper), 2026.10 wants a bool
-              substituteInPlace __init__.py \
-                --replace-fail "    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)" \
-                               "    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
-                  return True" \
-                --replace-fail "await hass.config_entries.async_unload_platforms_or_raise(entry, PLATFORMS)" \
-                               "return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)"
-              jq '. + {version: "${version}"}' manifest.json > m && mv m manifest.json
-              mkdir translations
-              jq '.config.step |= (.user.data |= (del(.api_key) + {oauth_client_id: "OAuth client ID", oauth_client_secret: "OAuth client secret"})
-                                 | .reauth_confirm.data |= (del(.api_key) + {oauth_client_id: "OAuth client ID", oauth_client_secret: "OAuth client secret"}))' \
-                ${pkgs.home-assistant}/${pkgs.home-assistant.python3Packages.python.sitePackages}/homeassistant/components/tailscale/translations/en.json \
-                > translations/en.json
             '';
           })
         ];
@@ -423,28 +390,6 @@ in
           "script ui" = "!include scripts.yaml";
         };
       };
-
-      nixpkgs.overlays = [
-        # https://www.home-assistant.io/blog/2026/12/11/critical-security-update-in-home-assistant-2026-12-2/
-        (
-          final: prev:
-          let
-            ha = import inputs.nixpkgs-ha {
-              inherit (final.stdenv.hostPlatform) system;
-              inherit (config.nixpkgs) config;
-            };
-            # the attrs have to exist either way, an overlay's names can't depend on prev
-            pick =
-              name: if lib.versionOlder prev.home-assistant.version "2026.12.2" then ha.${name} else prev.${name};
-          in
-          lib.genAttrs [
-            "home-assistant"
-            "home-assistant-custom-components"
-            "home-assistant-custom-lovelace-modules"
-            "buildHomeAssistantComponent"
-          ] pick
-        )
-      ];
 
       systemd.services.home-assistant.path = [
         pkgs.openssl

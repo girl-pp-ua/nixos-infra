@@ -122,28 +122,6 @@ in
               dontUsePytestCheck = true;
             });
 
-        # package = pkgs.paperless-ngx.overrideAttrs (prev: {
-        #   # XXX: build failure
-        #   disabledTests = prev.disabledTests ++ [
-        #     "test_consume_file"
-        #     "test_mac_write"
-        #     "test_slow_write_and_move"
-        #     "test_slow_write_incomplete"
-        #     "test_slow_write_pdf"
-        #   ];
-        # });
-
-        # TODO: fix patch
-        # package = pkgs.paperless-ngx.overrideAttrs (old: {
-        #   doInstallCheck = false;
-        #   patches = (old.patches or [ ]) ++ [
-        #     # oidc is mostly unusable without this feature
-        #     # https://github.com/paperless-ngx/paperless-ngx/discussions/7307#discussion-6972082
-        #     # https://github.com/paperless-ngx/paperless-ngx/pull/7655
-        #     # ./paperless-oidc.patch
-        #   ];
-        # });
-
         inherit (cfg) domain port;
 
         database.createLocally = true;

@@ -3,9 +3,6 @@
   pkgs,
   lib,
 }:
-let
-  ff = config.services.firefly-iii;
-in
 rec {
   identityHeader = "X-Pomerium-Claim-Email";
   upstreamDir = "/run/pomerium-upstreams";

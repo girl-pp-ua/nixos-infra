@@ -33,22 +33,21 @@
     "deploy-rs": {
       "inputs": {
         "flake-compat": "flake-compat",
-        "flake-utils": "flake-utils",
         "nixpkgs": [
           "nixpkgs"
         ],
-        "systems": "systems"
+        "utils": "utils"
       },
       "locked": {
-        "lastModified": 1770352896,
-        "narHash": "sha256-rK5kc0rEoOPOI+nFINbPw6IB7dTmhBPTfPptxys7WtA=",
-        "owner": "neunenak",
+        "lastModified": 1798042246,
+        "narHash": "sha256-kGDkmMIvKt7Kiq3tzIa+iHVVG2SPH+6tNcbm57sp65U=",
+        "owner": "serokell",
         "repo": "deploy-rs",
-        "rev": "7a1afb23e106b3a48ac2f7c45fa5f028156c34f2",
+        "rev": "0ce0cab976b2b9fad4ebbe21d366300830f4a67a",
         "type": "github"
       },
       "original": {
-        "owner": "neunenak",
+        "owner": "serokell",
         "repo": "deploy-rs",
         "type": "github"
       }
@@ -79,7 +78,7 @@
     },
     "dns": {
       "inputs": {
-        "flake-utils": "flake-utils_2",
+        "flake-utils": "flake-utils",
         "nixpkgs": [
           "nixpkgs"
         ]
@@ -203,27 +202,6 @@
       }
     },
     "flake-utils": {
-      "inputs": {
-        "systems": [
-          "deploy-rs",
-          "systems"
-        ]
-      },
-      "locked": {
-        "lastModified": 1731533236,
-        "narHash": "sha256-l0KFg5HjrsfsO/JpG+r7fRrqm12kzFHyUHqHCVpMMbI=",
-        "owner": "numtide",
-        "repo": "flake-utils",
-        "rev": "11707dc2f618dd54ca8739b309ec4fc024de578b",
-        "type": "github"
-      },
-      "original": {
-        "owner": "numtide",
-        "repo": "flake-utils",
-        "type": "github"
-      }
-    },
-    "flake-utils_2": {
       "locked": {
         "lastModified": 1614513358,
         "narHash": "sha256-LakhOx3S1dRjnh0b5Dg3mbZyH0ToC9I8Y2wKSkBaTzU=",
@@ -383,22 +361,6 @@
         "type": "github"
       }
     },
-    "nixpkgs-ha": {
-      "locked": {
-        "lastModified": 1797016713,
-        "narHash": "sha256-1GlRCK2Tgh3RrmjtsmZG3nBCrNlvHoruWPME7lIIOb0=",
-        "owner": "NixOS",
-        "repo": "nixpkgs",
-        "rev": "fe74d59ff412b78c1d92b025ab83a21b3ca4ec80",
-        "type": "github"
-      },
-      "original": {
-        "owner": "NixOS",
-        "repo": "nixpkgs",
-        "rev": "fe74d59ff412b78c1d92b025ab83a21b3ca4ec80",
-        "type": "github"
-      }
-    },
     "nixpkgs-lib": {
       "locked": {
         "lastModified": 1777168982,
@@ -494,11 +456,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797260325,
-        "narHash": "sha256-K5Ym20iK7MMMhtZCXnk8Wk4EW6rXhO49gE9fgiZSweI=",
+        "lastModified": 1798415302,
+        "narHash": "sha256-PvaOGkn6mN8UJzvlxigaCXtCRpwo5KZ+h+g9gzWCPNA=",
         "ref": "refs/heads/master",
-        "rev": "407fa797ba8a35d7c4a282afa9338ee18dd415f7",
-        "revCount": 4,
+        "rev": "9afd558405f75cb3d48065bca78144e8f5c2641e",
+        "revCount": 5,
         "type": "git",
         "url": "file:./submodules/packages"
       },
@@ -535,7 +497,6 @@
         "nix-minecraft": "nix-minecraft",
         "nix-secrets": "nix-secrets",
         "nixpkgs": "nixpkgs_4",
-        "nixpkgs-ha": "nixpkgs-ha",
         "nixpkgs-stable": "nixpkgs-stable",
         "packages": "packages",
         "secrets": "secrets",
@@ -672,6 +633,24 @@
       "original": {
         "owner": "numtide",
         "repo": "treefmt-nix",
+        "type": "github"
+      }
+    },
+    "utils": {
+      "inputs": {
+        "systems": "systems"
+      },
+      "locked": {
+        "lastModified": 1731533236,
+        "narHash": "sha256-l0KFg5HjrsfsO/JpG+r7fRrqm12kzFHyUHqHCVpMMbI=",
+        "owner": "numtide",
+        "repo": "flake-utils",
+        "rev": "11707dc2f618dd54ca8739b309ec4fc024de578b",
+        "type": "github"
+      },
+      "original": {
+        "owner": "numtide",
+        "repo": "flake-utils",
         "type": "github"
       }
     }

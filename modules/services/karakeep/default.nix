@@ -79,6 +79,17 @@ in
         };
       };
 
+      nixpkgs.overlays = [
+        # TODO: drop once NixOS/nixpkgs#607287 is in unstable
+        (final: prev: {
+          karakeep = (prev.karakeep.override { pnpm_11_27_0 = final.pnpm_11; }).overrideAttrs (old: {
+            pnpmDeps = old.pnpmDeps.overrideAttrs {
+              outputHash = "sha256-B66ta91nInnrmR9OIzdx2gPsb0gMvaMkKtXa9PcDWWw=";
+            };
+          });
+        })
+      ];
+
       services.karakeep = {
         enable = true;
 
