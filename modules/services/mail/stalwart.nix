@@ -3,6 +3,8 @@
   lib,
   libx,
   pkgs,
+  inputs,
+  system,
   ...
 }:
 let
@@ -134,7 +136,7 @@ in
 
       services.stalwart = {
         enable = true;
-        package = pkgs.stalwart_0_16;
+        package = inputs.nixpkgs-prev.legacyPackages.${system}.stalwart_0_16;
         stateVersion = "27.05";
         url = webUrl;
         # blobs and search follow the data store

@@ -4,6 +4,7 @@
   libx,
   root,
   inputs,
+  system,
   ...
 }:
 let
@@ -288,6 +289,15 @@ in
           assertion = lib.all check routes;
           message = "polaris.services.pomerium.routes: ${message}";
         }) checks;
+
+      # TODO: drop once pomerium-envoy builds with clang 23
+      nixpkgs.overlays = [
+        (_: prev: {
+          pomerium = prev.pomerium.override {
+            callPackage = _: _: inputs.nixpkgs-prev.legacyPackages.${system}.pomerium.envoy;
+          };
+        })
+      ];
 
       services.pomerium = {
         enable = true;

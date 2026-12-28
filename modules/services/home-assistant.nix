@@ -84,6 +84,28 @@ in
     (lib.mkIf cfg.enabled-here {
       services.home-assistant = {
         enable = true;
+        # TODO: drop each once it builds in nixpkgs
+        package =
+          (pkgs.home-assistant.override {
+            packageOverrides = final: prev: {
+              # caps flit-core below 4
+              yeelight = prev.yeelight.overridePythonAttrs {
+                postPatch = ''
+                  substituteInPlace pyproject.toml --replace-fail 'flit_core >=3.2,<4' flit_core
+                '';
+              };
+              # wheel needs packaging, but doesn't propagate it
+              notifications-android-tv = prev.notifications-android-tv.overridePythonAttrs (old: {
+                nativeBuildInputs = old.nativeBuildInputs ++ [ final.packaging ];
+              });
+              # aresponses pulls in pytest-asyncio 0.26, which needs the older pytest
+              youtubeaio = prev.youtubeaio.override {
+                pytestCheckHook = final.pytest9_1CheckHook;
+                pytest-asyncio = final.pytest-asyncio_0;
+              };
+            };
+          }).overrideAttrs
+            { doInstallCheck = false; };
         extraComponents = [
           "prometheus"
           "met"
