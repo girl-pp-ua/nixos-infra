@@ -14,7 +14,7 @@ let
   };
 
   # changing this means re-running smart search on the whole library
-  clipModel = "ViT-B-16-SigLIP2__webli";
+  clipModel = "ViT-SO400M-16-SigLIP2-256__webli";
 
   webRoot = "${config.services.immich.package}/lib/node_modules/immich/build/www";
   webPatched =
