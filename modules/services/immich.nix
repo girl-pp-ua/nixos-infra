@@ -22,6 +22,7 @@ let
       # if navigating to any admin page and not re-authenticated...
       # ...force reload so redirect properly takes over
       script = ''
+        localStorage.setItem('hide-backups-reminder', 'true');
         document.addEventListener('click', (e) => {
           const a = e.target.closest?.('a[href="/admin"], a[href^="/admin/"]');
           if (a) a.dataset.sveltekitReload = document.cookie.includes('_pomerium_pass=') ? 'off' : 'true';
