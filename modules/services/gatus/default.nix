@@ -273,10 +273,10 @@ in
                     "[STATUS] == 200"
                     "[BODY].productName == Collabora Online Development Edition"
                   ];
-                  nextcloud-push-notify = mkUrl' "https://${cfg-svc.nextcloud.domain}/push/test/cookie" [
-                    # TODO sth better to test for
+                  nextcloud-push-notify = mkUrl' "https://${cfg-svc.nextcloud.domain}/push/ws" [
+                    # plain GET on the websocket endpoint
                     "[STATUS] == 400"
-                    "[BODY] == pat(*Missing request header \"token\"*)"
+                    "[BODY] == pat(*Connection header did not include 'upgrade'*)"
                   ];
                 };
                 "side-projects" = mkEndpoints {
