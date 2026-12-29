@@ -192,6 +192,7 @@ in
             accel = "vaapi";
             # hw decode tonemaps hdr via hwmap=derive_device=opencl isn't supported on amd (rocm)
             accelDecode = false;
+            targetResolution = "1080";
             realtime = {
               enabled = true;
               resolutions = [
