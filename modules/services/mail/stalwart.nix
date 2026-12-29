@@ -38,6 +38,18 @@ let
 
   accounts = lib.genAttrs cfg.users account;
 
+  # mail from our own services over the tailnet, trusted by address
+  submit = rec {
+    port = "local_port == ${toString cfg.submit.port}";
+    from =
+      sender: host:
+      let
+        inherit (hosts.${host}.internal) ipv4 ipv6;
+      in
+      "(sender == '${sender}' && (remote_ip == '${ipv4}' || remote_ip == '${ipv6}'))";
+    allowed = "(${port} && (${lib.concatStringsSep " || " (lib.mapAttrsToList from cfg.submit.senders)}))";
+  };
+
   redis = config.services.redis.servers.stalwart;
   stores = [
     "postgresql.target"
@@ -109,6 +121,8 @@ in
         465
         993
       ];
+
+      networking.firewall.interfaces.tailscale0.allowedTCPPorts = [ cfg.submit.port ];
 
       security.nix-secrets.secrets = {
         "stalwart/adminPassword" = { };
@@ -184,6 +198,21 @@ in
             InMemoryStore = variant "Redis" {
               url = "redis+unix://${redis.unixSocket}";
             };
+            # stalwart's defaults, plus the submit port
+            MtaStageAuth.require."else" = "local_port != 25 && !(${submit.port})";
+            MtaStageMail.isSenderAllowed."else" =
+              "${submit.allowed} || (!(${submit.port}) && (!is_empty(authenticated_as) || !key_exists('spam-block', sender_domain)))";
+            MtaStageRcpt.allowRelaying."else" = "!is_empty(authenticated_as) || ${submit.allowed}";
+            MtaStageData.enableSpamFilter."else" = "is_empty(authenticated_as) && !(${submit.port})";
+            SenderAuth.dkimSignDomain = {
+              match = [
+                {
+                  "if" = "is_local_domain(sender_domain) && (!is_empty(authenticated_as) || ${submit.port})";
+                  "then" = "sender_domain";
+                }
+              ];
+              "else" = "false";
+            };
             # default 1 minute timeout is unreasonable imo
             Jmap.pushVerifyTimeout = 2000;
           };
@@ -208,6 +237,11 @@ in
                   protocol = "smtp";
                   bind = [ "[::]:465" ];
                   tlsImplicit = true;
+                };
+                submit = {
+                  name = "submit";
+                  protocol = "smtp";
+                  bind = [ "[::]:${toString cfg.submit.port}" ];
                 };
                 imaps = {
                   name = "imaps";

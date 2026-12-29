@@ -416,6 +416,7 @@ in
       systemd.services.home-assistant.path = [
         pkgs.openssl
       ];
+      polaris.portUsers.${toString cfg-svc.llms.claude-gateway.localPort} = [ "hass" ];
       # the anthropic integration has no url option, its sdk reads this
       systemd.services.home-assistant.environment =
         let

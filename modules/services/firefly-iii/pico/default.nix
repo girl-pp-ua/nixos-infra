@@ -98,6 +98,8 @@ in
         }
       '';
 
+      polaris.portUsers.${toString gateway.localPort} = [ user ];
+
       users.users.${user} = {
         isSystemUser = true;
         group = user;

@@ -69,6 +69,20 @@ in
       type = lib.types.port;
       default = 16172;
     };
+    submit = {
+      port = lib.mkOption {
+        type = lib.types.port;
+        default = 16173;
+      };
+      senders = lib.mkOption {
+        type = with lib.types; attrsOf str;
+        readOnly = true;
+        description = "Address -> host allowed to send as it without a password, over the tailnet";
+        default = {
+          "photos@${cfg.domain}" = config.polaris.services.immich.on;
+        };
+      };
+    };
     users = lib.mkOption {
       readOnly = true;
       description = "Members of kanidm's mail.access, plus admins";

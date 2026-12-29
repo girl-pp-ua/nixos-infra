@@ -7,6 +7,7 @@
 }:
 let
   cfg = config.polaris.services.immich;
+  inherit (config.polaris.services) mail;
 
   idp = libx.idp {
     domain = config.polaris.services.kanidm.domain;
@@ -175,6 +176,17 @@ in
             signingAlgorithm = "ES256";
             # profileSigningAlgorithm = "ES256";
           };
+          notifications.smtp = {
+            enabled = true;
+            from = "Immich <photos@${mail.domain}>";
+            transport = {
+              host = config.polaris.hosts.${mail.on}.internal.fqdn;
+              inherit (mail.submit) port;
+              secure = false;
+              # the cert is for the public name, wireguard encrypts it anyway
+              ignoreCert = true;
+            };
+          };
           machineLearning.clip.modelName = clipModel;
           ffmpeg = {
             accel = "vaapi";
@@ -200,6 +212,8 @@ in
           MACHINE_LEARNING_PRELOAD__CLIP__TEXTUAL = clipModel;
         };
       };
+
+      polaris.portUsers.${toString mail.submit.port} = [ config.services.immich.user ];
 
       polaris.services.monitoring.exports = {
         immich-api.port = cfg.metrics.apiPort;
