@@ -1,0 +1,72 @@
+diff --git a/storage/store/sql/sql.go b/storage/store/sql/sql.go
+index 9634925..54fd8ea 100644
+--- a/storage/store/sql/sql.go
++++ b/storage/store/sql/sql.go
+@@ -286,22 +286,14 @@ func (s *Store) InsertEndpointResult(ep *endpoint.Endpoint, result *endpoint.Res
+ 			logr.Errorf("[sql.InsertEndpointResult] Failed to insert event=%s for endpoint with key=%s: %s", event.Type, ep.Key(), err.Error())
+ 		}
+ 	} else {
+-		// Get the success value of the previous result
+-		var lastResultSuccess bool
+-		if lastResultSuccess, err = s.getLastEndpointResultSuccessValue(tx, endpointID); err != nil {
++		event, err := s.getStateChangeEvent(tx, endpointID, result)
++		if err != nil {
+ 			// Silently fail
+-			logr.Errorf("[sql.InsertEndpointResult] Failed to retrieve outcome of previous result for endpoint with key=%s: %s", ep.Key(), err.Error())
+-		} else {
+-			// If we managed to retrieve the outcome of the previous result, we'll compare it with the new result.
+-			// If the final outcome (success or failure) of the previous and the new result aren't the same, it means
+-			// that the endpoint either went from Healthy to Unhealthy or Unhealthy -> Healthy, therefore, we'll add
+-			// an event to mark the change in state
+-			if lastResultSuccess != result.Success {
+-				event := endpoint.NewEventFromResult(result)
+-				if err = s.insertEndpointEvent(tx, endpointID, event); err != nil {
+-					// Silently fail
+-					logr.Errorf("[sql.InsertEndpointResult] Failed to insert event=%s for endpoint with key=%s: %s", event.Type, ep.Key(), err.Error())
+-				}
++			logr.Errorf("[sql.InsertEndpointResult] Failed to check for state change of endpoint with key=%s: %s", ep.Key(), err.Error())
++		} else if event != nil {
++			if err = s.insertEndpointEvent(tx, endpointID, event); err != nil {
++				// Silently fail
++				logr.Errorf("[sql.InsertEndpointResult] Failed to insert event=%s for endpoint with key=%s: %s", event.Type, ep.Key(), err.Error())
+ 			}
+ 		}
+ 		// Clean up old events if we're above the threshold
+@@ -1002,6 +994,37 @@ func (s *Store) getLastEndpointResultSuccessValue(tx *sql.Tx, endpointID int64)
+ 	return success, nil
+ }
+ 
++// getStateChangeEvent returns the event to insert for result, or nil if the state didn't change.
++// An endpoint is unhealthy after 2 failures in a row, and the event is dated to the first one.
++func (s *Store) getStateChangeEvent(tx *sql.Tx, endpointID int64, result *endpoint.Result) (*endpoint.Event, error) {
++	var lastEventType endpoint.EventType
++	err := tx.QueryRow("SELECT event_type FROM endpoint_events WHERE endpoint_id = $1 ORDER BY endpoint_event_id DESC LIMIT 1", endpointID).Scan(&lastEventType)
++	if err != nil {
++		return nil, err
++	}
++	event := endpoint.NewEventFromResult(result)
++	if event.Type == lastEventType {
++		return nil, nil
++	}
++	if result.Success {
++		return event, nil
++	}
++	var lastSuccess bool
++	var lastTimestamp time.Time
++	err = tx.QueryRow("SELECT success, timestamp FROM endpoint_results WHERE endpoint_id = $1 ORDER BY endpoint_result_id DESC LIMIT 1", endpointID).Scan(&lastSuccess, &lastTimestamp)
++	if err != nil {
++		if errors.Is(err, sql.ErrNoRows) {
++			return nil, nil
++		}
++		return nil, err
++	}
++	if lastSuccess {
++		return nil, nil
++	}
++	event.Timestamp = lastTimestamp
++	return event, nil
++}
++
+ // deleteOldEndpointEvents deletes endpoint events that are no longer needed
+ func (s *Store) deleteOldEndpointEvents(tx *sql.Tx, endpointID int64) error {
+ 	_, err := tx.Exec(

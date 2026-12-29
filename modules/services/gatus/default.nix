@@ -2,6 +2,7 @@
   libx,
   config,
   lib,
+  pkgs,
   root,
   secrets,
   ...
@@ -171,7 +172,11 @@ in
       ];
 
       services.gatus = {
-        # package = gatus';
+        package = pkgs.gatus.overrideAttrs (old: {
+          patches = (old.patches or [ ]) ++ [
+            ./ignore-single-failures.patch
+          ];
+        });
         instances = {
           girl-pp-ua = {
             port = 16040;
