@@ -15,6 +15,9 @@ let
       to = "http://127.0.0.1:${toString cfg.port}";
     }
     // r;
+  ocr = pkgs.callPackage ./ocr.nix { };
+  ollama = config.services.ollama;
+  embeddingModel = "bge-m3"; # (multilingual)
   idp = libx.idp {
     inherit (cfg-svc.kanidm) domain;
     inherit (cfg) client_id;
@@ -104,6 +107,7 @@ in
 
         package =
           (pkgs.paperless-ngx.override {
+            extraPythonPackageOverrides = ocr.pythonOverrides;
             # TODO: submit the pr for this upstream
             # this allows qpdf to ignore warnings about extra non-pdf stuff in pdf files...
             # ...like "CAdES enveloped" signatures
@@ -139,7 +143,29 @@ in
           PAPERLESS_OCR_USER_ARGS = builtins.toJSON {
             # this is okay since Paperless saves the original documents
             invalidate_digital_signatures = true;
+
+            # paddleocr models. ocrmypdf refuses to mix scripts, the plugin adds cyrillic
+            ocr_engine = "rapidocr";
+            plugins = [ "${./latin_cyrillic_ocr.py}" ];
+            language = [
+              "eng"
+              "pol"
+              "nld"
+            ];
+            rapidocr_model_dir = "${ocr.models}";
           };
+
+          PAPERLESS_AI_ENABLED = true;
+          PAPERLESS_AI_LLM_BACKEND = "openai-like";
+          PAPERLESS_AI_LLM_ENDPOINT = "${cfg-svc.llms.claude-gateway.localUrl}/v1";
+          PAPERLESS_AI_LLM_MODEL = "sonnet";
+          PAPERLESS_AI_LLM_CONTEXT_SIZE = 32768;
+          # the first embedding run is slow on cpu
+          PAPERLESS_AI_LLM_REQUEST_TIMEOUT = 600;
+          # the gateway has no embeddings
+          PAPERLESS_AI_LLM_EMBEDDING_BACKEND = "ollama";
+          PAPERLESS_AI_LLM_EMBEDDING_ENDPOINT = "http://127.0.0.1:${toString ollama.port}";
+          PAPERLESS_AI_LLM_EMBEDDING_MODEL = embeddingModel;
 
           # XXX: django-ipware/python ipware expects partial ips like "127.0." here
           # NOT CIDR notation. but this should still work for fixed ips
@@ -163,9 +189,23 @@ in
           # PAPERLESS_SOCIALACCOUNT_ADMIN_GROUPS = "paperless.admin@${cfg-svc.kanidm.domain}";
 
           # TODO: add PAPERLESS_ADMIN_USER
-
-          # TODO: PAPERLESS_AI_ENABLED, maybe consider PAPERLESS_REMOTE_OCR_ENGINE?
         };
+      };
+
+      services.ollama = {
+        enable = true;
+        user = "ollama";
+        group = "ollama";
+        loadModels = [ embeddingModel ];
+      };
+      systemd.services.ollama-model-loader.serviceConfig.User = ollama.user;
+
+      polaris.portUsers = {
+        ${toString cfg-svc.llms.claude-gateway.localPort} = [ config.services.paperless.user ];
+        ${toString ollama.port} = [
+          config.services.paperless.user
+          ollama.user
+        ];
       };
 
       security.nix-secrets =

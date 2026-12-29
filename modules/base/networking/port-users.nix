@@ -14,7 +14,6 @@ in
   };
 
   config = lib.mkIf (cfg != { }) {
-    # nft refuses the whole ruleset over one unknown user
     assertions = map (user: {
       assertion = config.users.users ? ${user};
       message = "polaris.portUsers: no such user: ${user}";

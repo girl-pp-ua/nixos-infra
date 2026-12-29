@@ -24,7 +24,7 @@
     ./monitoring
     ./ntfy.nix
     ./pomerium.nix
-    ./paperless.nix
+    ./paperless
     ./svn.nix
     ./tailscale.nix
   ];
